@@ -4,7 +4,7 @@ import { Fragment, useState } from "react";
 import { PLANS, PLANS_BY_STATE, BATTERIES, BAT_CLASSES, APPLIANCE_CATS, MONTHS, baselineKw } from "./tariffs.js";
 import { servabilityFailure, deliverableKwh, DEFAULT_SYS } from "./model.js";
 import { EV_CAT, LIFE } from "./useDashboard.js";
-import { fm, fp, Row, Slider, Note, Segmented, Check } from "./ui.jsx";
+import { fm, fp, Row, Slider, Note, Segmented, Check, InputGroup } from "./ui.jsx";
 
 const CUSTOM_PLAN_ID = PLANS.find((p) => p.custom).id;
 const num = (v, lo = 0, hi = Infinity) => Math.min(hi, Math.max(lo, +v || 0));
@@ -16,14 +16,6 @@ const PRESETS = [
   { id: "all", n: "All-electric", sq: 2200, counts: { cac: 1, hp: 1, wh: 1, xfr: 1, tv: 2, pc: 1, mw: 1, dw: 1, ws: 1, dr: 1, ck: 1, ov: 1, e2: 1 } },
 ];
 
-function Section({ title, children }) {
-  return (
-    <section className="p-4 border-b border-zinc-200 last:border-0">
-      <h2 className="text-[15px] font-semibold text-zinc-900 mb-2.5">{title}</h2>
-      <div className="space-y-3">{children}</div>
-    </section>
-  );
-}
 function More({ label, children, open }) {
   return (
     <details open={open} className="text-sm">
@@ -47,7 +39,7 @@ function RateSection({ m }) {
   const { plan, custom, setCustom } = m;
   const set = (k, v) => setCustom((p) => ({ ...p, [k]: v }));
   return (
-    <Section title="Your rate">
+    <InputGroup title="Your rate">
       <select aria-label="Rate plan" value={m.planId} onChange={(e) => m.choosePlan(e.target.value)} className="w-full field-select">
         <option value={CUSTOM_PLAN_ID}>Enter my own rate</option>
         {PLANS_BY_STATE.map((s) => (
@@ -115,7 +107,7 @@ function RateSection({ m }) {
           {m.custCppOn && <Slider stack label="Event days a year" value={m.custCppEvents ?? plan.cpp.ev} onChange={m.setCustCppEvents} min={plan.cpp.mn} max={plan.cpp.mx} hint={plan.cpp.src} />}
         </>
       )}
-    </Section>
+    </InputGroup>
   );
 }
 
@@ -133,7 +125,7 @@ function BatterySection({ m, onCompare }) {
   const showBest = best && best.id === bat.id && best.key === m.setupKey;
   const setB = (k, v) => setCustomBat((p) => ({ ...p, [k]: v }));
   return (
-    <Section title="Your battery">
+    <InputGroup title="Your battery">
       <div className="flex gap-2">
       <select aria-label="Battery" value={m.batId} onChange={(e) => m.setBatId(e.target.value)} className="flex-1 field-select">
         <option value={customBat.id}>Enter my own battery</option>
@@ -180,7 +172,7 @@ function BatterySection({ m, onCompare }) {
         </div>
       )}
       <button type="button" onClick={onCompare} className="text-[13px] font-medium text-blue-700 hover:text-blue-900">Compare all {BATTERIES.length} batteries in your home</button>
-    </Section>
+    </InputGroup>
   );
 }
 
@@ -286,7 +278,7 @@ function Calibration({ m }) {
 function HomeSection({ m }) {
   const yearly = m.impliedMonthlyKwh.reduce((a, b) => a + b, 0);
   return (
-    <Section title="Your home">
+    <InputGroup title="Your home">
       <Segmented label="How to enter usage" value={m.loadInputMode} onChange={m.setLoadInputMode} options={[["appliances", "Appliances"], ["calibrate", "From my bills"]]} />
       {m.loadInputMode === "calibrate" ? <Calibration m={m} /> : (
         <>
@@ -302,7 +294,7 @@ function HomeSection({ m }) {
           <p className="text-[13px] text-zinc-500">Adds up to about <strong className="font-medium text-zinc-900">{Math.round(yearly / 12).toLocaleString()} kWh a month</strong>.</p>
         </>
       )}
-    </Section>
+    </InputGroup>
   );
 }
 
@@ -337,7 +329,7 @@ function RunSection({ m }) {
   const whole = sys.reach === "home";
   const gap = savingsByReach.home - savingsByReach.outlet;
   return (
-    <Section title="How it runs">
+    <InputGroup title="How it runs">
       <fieldset className="space-y-2">
         <legend className="text-[13px] text-zinc-500 leading-relaxed mb-2">
           Without exporting, a battery only earns by replacing power you're using. How it connects decides how much of that use it can reach.
@@ -390,17 +382,17 @@ function RunSection({ m }) {
           hint="Rising rates widen the gap you save on. 0% is the cautious case." />
         <button type="button" onClick={() => { setSys((p) => ({ ...DEFAULT_SYS, reach: p.reach })); m.setRateGrowth(0); }} className="text-[13px] text-blue-700 underline underline-offset-2">Restore defaults</button>
       </More>
-    </Section>
+    </InputGroup>
   );
 }
 
 export default function SetupPanel({ m, onCompare }) {
   return (
-    <div className="panel">
+    <>
       <RateSection m={m} />
       <BatterySection m={m} onCompare={onCompare} />
       <HomeSection m={m} />
       <RunSection m={m} />
-    </div>
+    </>
   );
 }

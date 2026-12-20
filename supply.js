@@ -210,7 +210,7 @@ export function cpCapture({ forecastHit, availability, socReady, construct }) {
 
 export function supplierEconomics({
   market, loadShape, bat, plcMethod, capPrice, transRate, transSupplierBorne,
-  forecastHit, availability, socReady, candidateDays, retailRate, ancillaryAdder,
+  forecastHit, availability, socReady, retailRate, ancillaryAdder,
   scarcityHrs, scarcityPrice, includeScarcity, sys = DEFAULT_SYS,
 }) {
   const construct = market.capConstruct;
@@ -303,7 +303,7 @@ export function supplierEconomics({
 // arrives a delivery year late, which churn can forfeit outright.
 // ---------------------------------------------------------------------------
 
-export function supplierBusiness({ econ, sharePct, cac, softwareMo, churnPct, years, discount, lagYears, termContract }) {
+export function supplierBusiness({ econ, sharePct, cac, softwareMo, churnPct, years, lagYears, termContract }) {
   // Only a positive saving gets shared -- a customer can't be handed a
   // negative credit; when the total is negative the firm eats all of it.
   const shareCustomer = Math.max(0, econ.total) * (sharePct / 100);
@@ -347,6 +347,8 @@ export function supplierBusiness({ econ, sharePct, cac, softwareMo, churnPct, ye
   const paybackYr = paybackYear(flows);
   const paybackMo = paybackYr === Infinity ? null : paybackYr * 12;
 
-  const ltv = rows.reduce((s, r) => s + r.net, 0) + cac;
+  // `net` never includes the acquisition cost (it sits alone in flows[0]), so
+  // this is already the pre-CAC value that LTV/CAC divides.
+  const ltv = rows.reduce((s, r) => s + r.net, 0);
   return { rows, flows, shareCustomer, keepFirm, forfeited, paybackMo, ltv, ltvCac: cac > 0 ? ltv / cac : Infinity };
 }

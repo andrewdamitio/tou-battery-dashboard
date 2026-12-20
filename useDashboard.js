@@ -7,7 +7,7 @@ import { PLANS, BATTERIES, APPLIANCE_CATS, MONTHS, DR_PROGRAMS } from "./tariffs
 import {
   annualArbitrage, drRevenue, projectAsset, operatorEconomics, fleetEconomics,
   billComparison, rankBatteries, loadShapeForMonth, ratePeriodsForMonth, dayCounts,
-  ownerCashFlow, marginalValues, DEFAULT_SYS,
+  ownerCashFlow, marginalValues, breakEvenTargets, sellEconomics, DEFAULT_SYS,
 } from "./model.js";
 
 export const LIFE = 10;
@@ -110,6 +110,17 @@ export function useDashboard() {
   const [splitPct, setSplitPct] = useState(65);
   const [upfront, setUpfront] = useState(0);
   const [discount, setDiscount] = useState(12);
+
+  // --- selling-to-owners inputs (hardware cost and discount rate are shared
+  // with the operator: same firm, same supplier, same cost of money)
+  const [salePrices, setSalePrices] = useState({});
+  const [saleCac, setSaleCac] = useState(100);
+  const [shipping, setShipping] = useState(60);
+  const [returnsPct, setReturnsPct] = useState(8);
+  const [softFee, setSoftFee] = useState(0);
+  const [softCost, setSoftCost] = useState(1);
+  const [softChurn, setSoftChurn] = useState(20);
+  const [targetYears, setTargetYears] = useState(10);
 
   // --- fleet inputs
   const [perMonth, setPerMonth] = useState(100);
@@ -240,8 +251,8 @@ export function useDashboard() {
   const opArgs = useMemo(() => ({
     ...base, eventDays, cppOn: opCppActive, cppEvents, dispatchSuccess: dispatchSuccess / 100,
   }), [base, eventDays, opCppActive, cppEvents, dispatchSuccess]);
-  const drFor = useCallback((b, arb, capFrac = 1) => drRevenue({
-    plan, bat: b, arb, enabled: drEnabled, preserve: PRESERVE, dispatchSuccess: dispatchSuccess / 100,
+  const drFor = useCallback((b, arb, capFrac = 1, onRate = plan) => drRevenue({
+    plan: onRate, bat: b, arb, enabled: drEnabled, preserve: PRESERVE, dispatchSuccess: dispatchSuccess / 100,
     overrides: drOverrides, programs: DR_PROGRAMS, capFrac, sys,
   }), [plan, drEnabled, dispatchSuccess, drOverrides, sys]);
 
@@ -255,10 +266,16 @@ export function useDashboard() {
   // rounded to a cent. Not a dial, since there's no honest reason to move it.
   const effDeemed = Math.round((opArb.usd / Math.max(1, opArb.kwh)) * 100);
 
-  const op = useMemo(() => operatorEconomics({
-    assetRows: opAssetRows, bat, hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, upfront,
-    planFixed: plan.fixed, discount, deemedSpreadC: effDeemed,
-  }), [opAssetRows, bat, hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, upfront, plan.fixed, discount, effDeemed]);
+  const offerTerms = useMemo(
+    () => ({ hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, upfront, discount }),
+    [hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, upfront, discount]
+  );
+  const opDeal = useMemo(
+    () => ({ ...offerTerms, assetRows: opAssetRows, bat, planFixed: premiumYr / 12, deemedSpreadC: effDeemed }),
+    [offerTerms, opAssetRows, bat, premiumYr, effDeemed]
+  );
+  const op = useMemo(() => operatorEconomics(opDeal), [opDeal]);
+  const targets = useMemo(() => breakEvenTargets(opDeal), [opDeal]);
 
   const deliverableKw = useMemo(() => Math.max(0, ...(opArb.months[6]?.dischargeShape ?? [0])), [opArb]);
   const fleet = useMemo(() => fleetEconomics({
@@ -269,7 +286,7 @@ export function useDashboard() {
   // Operator (volume price, full DR stack) and homeowner (retail, own CPP
   // choice) ranked side by side, so a disagreement between them is visible.
   const rankForOperator = () => {
-    const shared = { batteries, years: LIFE, discount };
+    const shared = { batteries, years: LIFE, discount, premiumYr };
     const hoById = Object.fromEntries(rankBatteries({ ...custArgs, ...shared }).map((r) => [r.bat.id, r]));
     return rankBatteries({
       ...opArgs, ...shared, hwPct, drFn: (b, a, capFrac) => drFor(b, a, capFrac).total,
@@ -282,6 +299,19 @@ export function useDashboard() {
       };
     });
   };
+
+  // -------------------------------------------------------------------------
+  // SELLER: a company sells the unit; the owner keeps the savings
+  // -------------------------------------------------------------------------
+  const salePrice = salePrices[bat.id] ?? price;
+  const setSalePrice = (v) => setSalePrices((p) => ({ ...p, [bat.id]: v }));
+  const saleTerms = useMemo(() => ({
+    hwPct, cac: saleCac, shipping, returnsPct, softFee, softCost, softChurn, discount, targetYears, rateGrowth: rateGrowth / 100,
+  }), [hwPct, saleCac, shipping, returnsPct, softFee, softCost, softChurn, discount, targetYears, rateGrowth]);
+  const sale = useMemo(
+    () => sellEconomics({ ...saleTerms, bat, assetRows: custAssetRows, price: salePrice, premiumYr }),
+    [saleTerms, bat, custAssetRows, salePrice, premiumYr]
+  );
 
   return {
     // rate
@@ -299,7 +329,10 @@ export function useDashboard() {
     dispatchSuccess, setDispatchSuccess, drEnabled, setDrEnabled, drOverrides, setDrOverrides, cppEvents, setCppEvents,
     hwPct, setHwPct, cac, setCac, svcMo, setSvcMo, churn, setChurn, bizModel, setBizModel, subFee, setSubFee,
     splitPct, setSplitPct, upfront, setUpfront, discount, setDiscount,
-    eligible, eventDays, anyDrActive, opArb, dr, opAssetRows, op, rankForOperator,
+    eligible, eventDays, anyDrActive, opArb, dr, opAssetRows, op, targets, offerTerms, opArgs, drFor, rankForOperator,
+    // seller
+    salePrice, setSalePrice, saleCac, setSaleCac, shipping, setShipping, returnsPct, setReturnsPct,
+    softFee, setSoftFee, softCost, setSoftCost, softChurn, setSoftChurn, targetYears, setTargetYears, saleTerms, sale,
     // fleet
     perMonth, setPerMonth, rampMonths, setRampMonths, recoveryRate, setRecoveryRate, refurb, setRefurb,
     minAggKw, setMinAggKw, deliverableKw, fleet,

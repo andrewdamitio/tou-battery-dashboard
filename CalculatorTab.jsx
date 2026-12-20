@@ -10,7 +10,7 @@ import { MONTHS } from "./tariffs.js";
 import { LIFE } from "./useDashboard.js";
 import { deliverableKwh } from "./model.js";
 import {
-  fm, fp, niceTicks, fmtHour, fmtHours, BIND_TEXT, SectionTitle, Metric, Note, Segmented, DataTable,
+  fm, fp, niceTicks, fmtHour, fmtHours, BIND_TEXT, SectionTitle, Metric, Note, Segmented, DataTable, InputsAndResults, JumpToInputs,
   C, AXIS, GRID, TOOLTIP_STYLE, LEGEND, LEGEND_STYLE,
 } from "./ui.jsx";
 
@@ -50,8 +50,7 @@ function Headline({ m }) {
             the grid, so every dollar here is power you didn't have to buy.</>
         ) : BIND_TEXT.none[1]}
       </p>
-      <button type="button" onClick={() => document.getElementById("setup")?.scrollIntoView({ behavior: "smooth" })}
-        className="lg:hidden mt-3 text-sm font-medium text-blue-700">Change the rate, battery, or home</button>
+      <JumpToInputs>Change the rate, battery, or home</JumpToInputs>
     </div>
   );
 }
@@ -326,12 +325,7 @@ function CashFlow({ m }) {
 
 export default function CalculatorTab({ m, onCompare }) {
   return (
-    <div className="grid lg:grid-cols-[360px_minmax(0,1fr)] gap-x-8 gap-y-8 items-start">
-      {/* On a phone the answer comes first, then the setup that produced it. */}
-      <div id="setup" className="order-2 lg:order-1 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto rounded-xl">
-        <SetupPanel m={m} onCompare={onCompare} />
-      </div>
-      <div className="order-1 lg:order-2 min-w-0">
+    <InputsAndResults inputs={<SetupPanel m={m} onCompare={onCompare} />}>
         <Headline m={m} />
         <Stats m={m} />
         <Alerts m={m} />
@@ -342,7 +336,6 @@ export default function CalculatorTab({ m, onCompare }) {
         </div>
         <Bills m={m} />
         <CashFlow m={m} />
-      </div>
-    </div>
+    </InputsAndResults>
   );
 }

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useDashboard, resetSetup } from "./useDashboard.js";
 import CalculatorTab from "./CalculatorTab.jsx";
 import CompareTab from "./CompareTab.jsx";
+import SellTab from "./SellTab.jsx";
 import OperatorTab from "./OperatorTab.jsx";
 import FleetTab from "./FleetTab.jsx";
 import RetailChoiceTab from "./RetailChoiceTab.jsx";
@@ -15,6 +16,7 @@ const SECTIONS = [
   {
     id: "business", label: "Business models",
     views: [
+      { id: "sell", label: "Sell to owners" },
       { id: "operator", label: "Operator economics" },
       { id: "fleet", label: "Fleet and funding" },
       { id: "retail", label: "Retail choice" },
@@ -69,7 +71,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className={`mx-auto px-4 sm:px-6 pt-7 pb-16 ${business ? "max-w-[1000px]" : "max-w-[1240px]"}`}>
+      <main className={`mx-auto px-4 sm:px-6 pt-7 pb-16 ${view === "programs" ? "max-w-[1000px]" : "max-w-[1240px]"}`}>
         {business && (
           <>
             <nav aria-label="Business models" className="inline-flex p-1 mb-4 rounded-lg bg-zinc-200/70 gap-1 flex-wrap">
@@ -93,6 +95,7 @@ export default function App() {
 
         {view === "model" && <CalculatorTab m={m} onCompare={() => setView("compare")} />}
         {view === "compare" && <CompareTab m={m} onPick={() => setView("model")} />}
+        {view === "sell" && <SellTab m={m} />}
         {view === "operator" && <OperatorTab m={m} />}
         {view === "fleet" && <FleetTab m={m} />}
         {view === "retail" && (

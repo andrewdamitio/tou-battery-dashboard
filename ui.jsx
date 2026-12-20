@@ -168,6 +168,47 @@ export function DataTable({ head, rows }) {
   );
 }
 
+/** One titled group inside an inputs panel. */
+export function InputGroup({ title, children }) {
+  return (
+    <section className="p-4 border-b border-zinc-200 last:border-0">
+      <h2 className="text-[15px] font-semibold text-zinc-900 mb-2.5">{title}</h2>
+      <div className="space-y-3">{children}</div>
+    </section>
+  );
+}
+
+/** Inputs beside live results; on a phone, results first. */
+export function InputsAndResults({ id = "setup", inputs, children }) {
+  return (
+    <div className="grid lg:grid-cols-[360px_minmax(0,1fr)] gap-x-8 gap-y-8 items-start">
+      <div id={id} className="min-w-0 order-2 lg:order-1 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto rounded-xl">
+        <div className="panel">{inputs}</div>
+      </div>
+      <div className="order-1 lg:order-2 min-w-0">{children}</div>
+    </div>
+  );
+}
+
+/** Phone-only shortcut from the results down to the inputs. */
+export function JumpToInputs({ children, id = "setup" }) {
+  return (
+    <button type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" })}
+      className="lg:hidden mt-3 text-sm font-medium text-blue-700">{children}</button>
+  );
+}
+
+/** The answer to the page, in one line, with the reasoning under it. */
+export function PageAnswer({ title, children, jump = "Change the assumptions" }) {
+  return (
+    <div className="mb-6">
+      <h1 className="text-[26px] sm:text-[30px] leading-[1.18] font-semibold tracking-tight text-zinc-900">{title}</h1>
+      <p className="mt-2.5 text-[15px] text-zinc-600 leading-relaxed max-w-[700px]">{children}</p>
+      <JumpToInputs>{jump}</JumpToInputs>
+    </div>
+  );
+}
+
 // Shared chart styling so every chart uses the same type and tooltip.
 export const C = { grid: "#a9b4bd", battery: "#00946f", charge: "#257de0", operator: "#257de0", rule: "#e3e8eb", zero: "#8a969f" };
 export const AXIS_TICK = { fontSize: 11, fill: "#5b6771" };

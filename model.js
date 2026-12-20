@@ -667,6 +667,83 @@ export function operatorEconomics({
   };
 }
 
+/**
+ * How far each assumption has to move, alone, for the operator to land exactly
+ * on its hurdle rate (NPV 0). Every lever is monotone in NPV, so bisection over
+ * its whole plausible range finds the point or proves there isn't one.
+ *
+ * `at` is null when even the far end of the range isn't enough.
+ */
+export function breakEvenTargets(args) {
+  const opNpv = (over) => operatorEconomics({ ...args, ...over }).opNPV;
+  // NPV at `good` is the best this lever can do; at `bad`, the worst.
+  const solve = (good, bad, over) => {
+    if (opNpv(over(good)) < 0) return null;
+    if (opNpv(over(bad)) >= 0) return bad;
+    let ok = good, no = bad;
+    for (let i = 0; i < 60; i++) {
+      const mid = (ok + no) / 2;
+      if (opNpv(over(mid)) >= 0) ok = mid; else no = mid;
+    }
+    return ok;
+  };
+  const { bat, hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, assetRows } = args;
+  const usd = assetRows[0].arbUSD;
+  const rows = [
+    { id: "hw", now: (bat.c * hwPct) / 100, at: solve(0, 100, (v) => ({ hwPct: v })), better: "lower" },
+    { id: "cac", now: cac, at: solve(0, 5000, (v) => ({ cac: v })), better: "lower" },
+    { id: "svc", now: svcMo, at: solve(0, 200, (v) => ({ svcMo: v })), better: "lower" },
+    { id: "churn", now: churn, at: solve(0, 99, (v) => ({ churn: v })), better: "lower" },
+    bizModel === "sub"
+      ? { id: "fee", now: subFee, at: solve(500, 0, (v) => ({ subFee: v })), better: "higher" }
+      : { id: "split", now: splitPct, at: solve(100, 0, (v) => ({ splitPct: v })), better: "higher" },
+  ];
+  if (rows[0].at != null) rows[0].at = (bat.c * rows[0].at) / 100;
+  // A flat fee doesn't depend on what the battery saves; a split does.
+  if (bizModel !== "sub" && usd > 0) {
+    const k = solve(50, 0, (v) => ({ assetRows: assetRows.map((r) => ({ ...r, kwh: r.kwh * v, arbUSD: r.arbUSD * v })) }));
+    rows.push({ id: "savings", now: usd, at: k == null ? null : usd * k, better: "higher" });
+  }
+  return rows;
+}
+
+// --- selling to the owner --------------------------------------------------
+
+/**
+ * The firm sells the battery outright and the owner keeps every dollar saved.
+ * An optional monthly software fee runs on top until the customer cancels.
+ *
+ * Two prices decide whether there's a business:
+ *   floor    lowest price at which the firm comes out even, after its costs
+ *            and whatever the software stream is worth today
+ *   ceiling  highest price at which the battery still pays the owner back
+ *            within `targetYears`, after the software fee
+ * If the ceiling is below the floor, no price works for both.
+ */
+export function sellEconomics({
+  bat, assetRows, price, hwPct, cac, shipping, returnsPct, softFee, softCost, softChurn,
+  discount, targetYears, premiumYr = 0, rateGrowth = 0,
+}) {
+  const hw = bat.c * (hwPct / 100);
+  const keep = 1 - returnsPct / 100;
+  const margin = price * keep - hw - cac - shipping;
+  // No fee, no subscribers, so no cost to serve them.
+  const perYr = softFee > 0 ? (softFee - softCost) * 12 : 0;
+  const flows = [margin, ...assetRows.map((r) => perYr * Math.pow(1 - softChurn / 100, r.y))];
+  const firmNPV = npv(discount / 100, flows);
+  const softNPV = firmNPV - margin;
+
+  const ownerFees = premiumYr + softFee * 12;
+  const inTarget = assetRows.slice(0, targetYears).map((r) => (r.y === targetYears ? { ...r, replaced: false } : r));
+  const ceiling = ownerCashFlow({ assetRows: inTarget, price: 0, premiumYr: ownerFees, rateGrowth }).breakEvenPrice;
+  const floor = Math.max(0, (hw + cac + shipping - softNPV) / keep);
+  return {
+    hw, returns: price * (returnsPct / 100), margin, softNPV, flows, firmNPV,
+    floor, ceiling, works: ceiling >= floor,
+    owner: ownerCashFlow({ assetRows, price, premiumYr: ownerFees, rateGrowth }),
+  };
+}
+
 // --- fleet: cohort ramp, peak funding, aggregation ------------------------
 
 /**
@@ -770,7 +847,7 @@ export function rankBatteries({ plan, batteries, counts, sq, applianceOverrides,
       const op = operatorEconomics({
         assetRows: proj, bat, hwPct, cac: opTerms.cac, svcMo: opTerms.svcMo, churn: opTerms.churn,
         bizModel: opTerms.bizModel, subFee: opTerms.subFee, splitPct: opTerms.splitPct, upfront: opTerms.upfront,
-        planFixed: plan.fixed, discount, deemedSpreadC,
+        planFixed: premiumYr / 12, discount, deemedSpreadC,
       });
       flows = op.opFlows;
       yr1 = flows[1] ?? 0;

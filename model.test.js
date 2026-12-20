@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import {
   dispatchDay, annualArbitrage, loadShapeForMonth, marginalValues, projectAsset,
   ownerCashFlow, billComparison, comparePlans, DEFAULT_SYS,
+  operatorEconomics, breakEvenTargets, sellEconomics,
 } from "./model.js";
+import { supplierBusiness } from "./supply.js";
 import { PLANS, PLANS_BY_STATE, BATTERIES, PROFILES, ALL_APPLIANCES } from "./tariffs.js";
 
 const bat = BATTERIES.find((b) => b.id === "al");
@@ -149,4 +151,46 @@ test("plan comparison covers every plan, best first", () => {
   const rows = comparePlans({ plans: PLANS, bat, counts: {}, sq: 1600, years: 10, price: bat.c });
   assert.equal(rows.length, PLANS.length);
   for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].saved >= rows[i].saved);
+});
+
+const offer = () => {
+  const assetRows = projectAsset({ plan: plan("se5"), bat, counts: { wac: 1, e1: 1 }, sq: 2000, years: 10, preserve: 0, eventDays: 0 });
+  return { assetRows, bat, hwPct: 55, cac: 150, svcMo: 3, churn: 8, bizModel: "split", subFee: 15, splitPct: 65, upfront: 0, planFixed: 0, discount: 12, deemedSpreadC: Math.round((100 * assetRows[0].arbUSD) / assetRows[0].kwh) };
+};
+
+test("operator break-even targets land on the hurdle", () => {
+  for (const bizModel of ["split", "sub"]) {
+    const args = { ...offer(), bizModel };
+    const by = Object.fromEntries(breakEvenTargets(args).map((r) => [r.id, r]));
+    const at0 = (over) => near(operatorEconomics({ ...args, ...over }).opNPV, 0, 0.01);
+    let solved = 0;
+    const hit = (id, over) => { if (by[id]?.at != null) { at0(over(by[id].at)); solved++; } };
+    hit("hw", (v) => ({ hwPct: (100 * v) / bat.c }));
+    hit("cac", (v) => ({ cac: v }));
+    hit("svc", (v) => ({ svcMo: v }));
+    hit("split", (v) => ({ splitPct: v }));
+    hit("fee", (v) => ({ subFee: v }));
+    assert.ok(solved >= 3, `${bizModel}: only ${solved} levers solved`);
+    // Out of reach has to mean out of reach.
+    if (by.cac.at == null) assert.ok(operatorEconomics({ ...args, cac: 0 }).opNPV < 0);
+  }
+});
+
+test("selling: the firm breaks even at the floor, the owner at the ceiling", () => {
+  const { assetRows } = offer();
+  const s = (over) => sellEconomics({ bat, assetRows, price: bat.c, hwPct: 55, cac: 100, shipping: 60, returnsPct: 8, softFee: 4, softCost: 1, softChurn: 20, discount: 12, targetYears: 10, premiumYr: 60, ...over });
+  const { floor, ceiling } = s();
+  near(s({ price: floor }).firmNPV, 0, 1e-6);
+  near(s({ price: ceiling }).owner.net, 0, 1e-6);
+  assert.ok(s({ targetYears: 5 }).ceiling < ceiling);
+  assert.equal(s({ softFee: 0 }).softNPV, 0);
+});
+
+test("LTV/CAC above 1 and a payback are the same claim", () => {
+  const econ = (v) => ({ total: v, capacitySaving: v * 0.6, transSaving: 0, energySaving: v * 0.4, scarcitySaving: 0 });
+  for (const v of [20, 40, 80, 120, 200, 400]) {
+    const b = supplierBusiness({ econ: econ(v), sharePct: 50, cac: 120, softwareMo: 1.5, churnPct: 25, years: 10, lagYears: 1 });
+    assert.equal(b.ltvCac >= 1, b.paybackMo !== null, `value ${v}: ${b.ltvCac}`);
+    near(b.ltv - 120, sum(b.flows));
+  }
 });
