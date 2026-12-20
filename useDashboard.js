@@ -211,6 +211,15 @@ export function useDashboard() {
   const savingsByReach = useMemo(() => Object.fromEntries(["outlet", "home"].map((reach) => [
     reach, annualArbitrage({ ...custArgs, sys: { ...custArgs.sys, reach } }).usd - premiumYr,
   ])), [custArgs, premiumYr]);
+  // Every battery in this setup, by what the owner has after LIFE years.
+  const rankForOwner = useCallback(() => rankBatteries({
+    ...custArgs, batteries, years: LIFE, discount: 0, priceOf, premiumYr, rateGrowth: rateGrowth / 100,
+  }), [custArgs, batteries, priceOf, premiumYr, rateGrowth]);
+  // Everything a ranking depends on except the battery itself, so a "best"
+  // result can tell when it has gone out of date.
+  const setupKey = useMemo(() => JSON.stringify([
+    plan, counts, sq, applianceOverrides, sys, activeMonthly, activeByTier, custCppActive, custCppEvents, prices, premiumYr, rateGrowth,
+  ]), [plan, counts, sq, applianceOverrides, sys, activeMonthly, activeByTier, custCppActive, custCppEvents, prices, premiumYr, rateGrowth]);
   const bills = useMemo(() => billComparison({ ...base, arb: custArb }), [base, custArb]);
 
   // -------------------------------------------------------------------------
@@ -285,7 +294,7 @@ export function useDashboard() {
     // battery
     bat, batId, setBatId, batteries, customBat, setCustomBat, price, prices, setPrices, priceOf, sys, setSys,
     // owner results
-    custArgs, custArb, custAssetRows, marginals, owner, savingsByReach, bills,
+    custArgs, custArb, custAssetRows, marginals, owner, savingsByReach, bills, rankForOwner, setupKey,
     // operator inputs and results
     dispatchSuccess, setDispatchSuccess, drEnabled, setDrEnabled, drOverrides, setDrOverrides, cppEvents, setCppEvents,
     hwPct, setHwPct, cac, setCac, svcMo, setSvcMo, churn, setChurn, bizModel, setBizModel, subFee, setSubFee,

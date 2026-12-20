@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { PLANS, BATTERIES, BAT_CLASSES, APPLIANCE_CATS, MONTHS, baselineKw } from "./tariffs.js";
 import { servabilityFailure, deliverableKwh, DEFAULT_SYS } from "./model.js";
-import { EV_CAT } from "./useDashboard.js";
-import { fm, Row, Slider, Note, Segmented, Check } from "./ui.jsx";
+import { EV_CAT, LIFE } from "./useDashboard.js";
+import { fm, fp, Row, Slider, Note, Segmented, Check } from "./ui.jsx";
 
 const PLANS_SORTED = [...PLANS].sort((a, b) => (a.custom ? -1 : b.custom ? 1 : a.n.localeCompare(b.n)));
 const num = (v, lo = 0, hi = Infinity) => Math.min(hi, Math.max(lo, +v || 0));
@@ -115,10 +115,19 @@ function RateSection({ m }) {
 
 function BatterySection({ m, onCompare }) {
   const { bat, customBat, setCustomBat } = m;
+  const [best, setBest] = useState(null);
+  const findBest = () => {
+    const ranked = m.rankForOwner();
+    m.setBatId(ranked[0].bat.id);
+    setBest({ key: m.setupKey, id: ranked[0].bat.id, net: ranked[0].npv, count: ranked.length });
+  };
+  // Only claim "best" while it's still the selected unit in the same setup.
+  const showBest = best && best.id === bat.id && best.key === m.setupKey;
   const setB = (k, v) => setCustomBat((p) => ({ ...p, [k]: v }));
   return (
     <Section title="Your battery">
-      <select aria-label="Battery" value={m.batId} onChange={(e) => m.setBatId(e.target.value)} className="w-full field-select">
+      <div className="flex gap-2">
+      <select aria-label="Battery" value={m.batId} onChange={(e) => m.setBatId(e.target.value)} className="flex-1 field-select">
         <option value={customBat.id}>Enter my own battery</option>
         {BAT_CLASSES.map((c) => (
           <optgroup key={c.id} label={c.n}>
@@ -126,6 +135,13 @@ function BatterySection({ m, onCompare }) {
           </optgroup>
         ))}
       </select>
+      <button type="button" onClick={findBest} className="px-3 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 whitespace-nowrap">Find best</button>
+      </div>
+      <p role="status" className="text-[13px] text-zinc-600 leading-relaxed">
+        {!showBest ? `Find best picks the battery that leaves you with the most money after ${LIFE} years in this setup.`
+          : best.net > 0 ? <><strong className="font-semibold text-zinc-900">Best of {best.count} for this setup:</strong> {fp(best.net)} after {LIFE} years.</>
+          : <><strong className="font-semibold text-zinc-900">None of the {best.count} pays for itself here.</strong> This one comes closest, at {fp(best.net)} after {LIFE} years.</>}
+      </p>
 
       <label className="flex items-center justify-between gap-3 text-sm">
         <span className="text-zinc-600">Price you'd pay</span>

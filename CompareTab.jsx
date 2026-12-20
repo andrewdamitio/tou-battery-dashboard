@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { PLANS } from "./tariffs.js";
-import { rankBatteries, comparePlans } from "./model.js";
+import { comparePlans } from "./model.js";
 import { LIFE } from "./useDashboard.js";
 import { fm, fp, payback as paybackText, BIND_TEXT, C, SectionTitle } from "./ui.jsx";
 
@@ -28,11 +28,9 @@ function Pick({ on, onClick, children }) {
 }
 
 export default function CompareTab({ m, onPick }) {
-  const { batteries, custArgs, priceOf, premiumYr, rateGrowth, plan, bat, price, sys, counts, sq, applianceOverrides, monthlyTotals, custCppOn, onPlan } = m;
+  const { rankForOwner, rateGrowth, plan, bat, price, sys, counts, sq, applianceOverrides, monthlyTotals, custCppOn, onPlan } = m;
 
-  const units = useMemo(() => rankBatteries({
-    ...custArgs, batteries, years: LIFE, discount: 0, priceOf, premiumYr, rateGrowth: rateGrowth / 100,
-  }), [custArgs, batteries, priceOf, premiumYr, rateGrowth]);
+  const units = useMemo(rankForOwner, [rankForOwner]);
 
   const rates = useMemo(() => comparePlans({
     plans: PLANS.filter((p) => !p.custom), bat, counts, sq, applianceOverrides, years: LIFE,
