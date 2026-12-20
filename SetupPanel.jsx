@@ -1,12 +1,12 @@
 // The owner's inputs: rate, battery, home, and how the battery is run.
 
-import { useState } from "react";
-import { PLANS, BATTERIES, BAT_CLASSES, APPLIANCE_CATS, MONTHS, baselineKw } from "./tariffs.js";
+import { Fragment, useState } from "react";
+import { PLANS, PLANS_BY_STATE, BATTERIES, BAT_CLASSES, APPLIANCE_CATS, MONTHS, baselineKw } from "./tariffs.js";
 import { servabilityFailure, deliverableKwh, DEFAULT_SYS } from "./model.js";
 import { EV_CAT, LIFE } from "./useDashboard.js";
 import { fm, fp, Row, Slider, Note, Segmented, Check } from "./ui.jsx";
 
-const PLANS_SORTED = [...PLANS].sort((a, b) => (a.custom ? -1 : b.custom ? 1 : a.n.localeCompare(b.n)));
+const CUSTOM_PLAN_ID = PLANS.find((p) => p.custom).id;
 const num = (v, lo = 0, hi = Infinity) => Math.min(hi, Math.max(lo, +v || 0));
 
 // Starting points only; every count stays editable.
@@ -49,7 +49,15 @@ function RateSection({ m }) {
   return (
     <Section title="Your rate">
       <select aria-label="Rate plan" value={m.planId} onChange={(e) => m.choosePlan(e.target.value)} className="w-full field-select">
-        {PLANS_SORTED.map((p) => <option key={p.id} value={p.id}>{p.custom ? "Enter my own rate" : `${p.n} (${p.st})${p.ev ? " – EV required" : ""}`}</option>)}
+        <option value={CUSTOM_PLAN_ID}>Enter my own rate</option>
+        {PLANS_BY_STATE.map((s) => (
+          <Fragment key={s.st}>
+            <hr />
+            <optgroup label={s.n}>
+              {s.plans.map((p) => <option key={p.id} value={p.id}>{p.n}{p.ev ? " – EV required" : ""}</option>)}
+            </optgroup>
+          </Fragment>
+        ))}
       </select>
 
       {plan.custom ? (

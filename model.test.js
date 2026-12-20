@@ -5,7 +5,7 @@ import {
   dispatchDay, annualArbitrage, loadShapeForMonth, marginalValues, projectAsset,
   ownerCashFlow, billComparison, comparePlans, DEFAULT_SYS,
 } from "./model.js";
-import { PLANS, BATTERIES, PROFILES, ALL_APPLIANCES } from "./tariffs.js";
+import { PLANS, PLANS_BY_STATE, BATTERIES, PROFILES, ALL_APPLIANCES } from "./tariffs.js";
 
 const bat = BATTERIES.find((b) => b.id === "al");
 const plan = (id) => PLANS.find((p) => p.id === id);
@@ -137,6 +137,12 @@ test("calibrating to a bill hits the entered total", () => {
 test("no profile draws more than an appliance's nameplate in an hour", () => {
   for (const p of Object.values(PROFILES)) near(sum(p), 1);
   for (const a of ALL_APPLIANCES) for (const v of PROFILES[a.prof]) assert.ok(v * a.hrsDay <= 1.0001, a.n);
+});
+
+test("every library plan appears once under a named state", () => {
+  const ids = PLANS_BY_STATE.flatMap((s) => s.plans.map((p) => p.id)).sort();
+  assert.deepEqual(ids, PLANS.filter((p) => !p.custom).map((p) => p.id).sort());
+  for (const s of PLANS_BY_STATE) assert.notEqual(s.n, s.st, `no name for ${s.st}`);
 });
 
 test("plan comparison covers every plan, best first", () => {

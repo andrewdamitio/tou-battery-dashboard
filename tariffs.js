@@ -227,6 +227,20 @@ export const PLANS = [
   },
 ];
 
+const STATE_NAMES = {
+  AZ: "Arizona", CA: "California", CO: "Colorado", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho",
+  IL: "Illinois", MA: "Massachusetts", NC: "North Carolina", NV: "Nevada", NY: "New York", OR: "Oregon",
+  TX: "Texas", UT: "Utah", VA: "Virginia", WA: "Washington",
+};
+
+/** Library plans grouped for browsing: states A-Z, then plans A-Z in each. */
+export const PLANS_BY_STATE = [...new Set(PLANS.filter((p) => !p.custom).map((p) => p.st))]
+  .map((st) => ({
+    st, n: STATE_NAMES[st] ?? st,
+    plans: PLANS.filter((p) => !p.custom && p.st === st).sort((a, b) => a.n.localeCompare(b.n)),
+  }))
+  .sort((a, b) => a.n.localeCompare(b.n));
+
 // ---------------------------------------------------------------------------
 // BATTERIES
 //

@@ -1,10 +1,10 @@
 // The owner's home held fixed while the battery, then the rate, is swapped.
 
-import { useMemo } from "react";
-import { PLANS } from "./tariffs.js";
+import { useMemo, useState } from "react";
+import { PLANS, PLANS_BY_STATE } from "./tariffs.js";
 import { comparePlans } from "./model.js";
 import { LIFE } from "./useDashboard.js";
-import { fm, fp, payback as paybackText, BIND_TEXT, C, SectionTitle } from "./ui.jsx";
+import { fm, fp, payback as paybackText, BIND_TEXT, C, SectionTitle, Segmented } from "./ui.jsx";
 
 const TH = ({ children, left }) => <th className={`py-2 px-3 font-medium whitespace-nowrap ${left ? "text-left" : "text-right"}`}>{children}</th>;
 const TD = ({ children, left, className = "" }) => <td className={`py-2 px-3 ${left ? "text-left" : "text-right whitespace-nowrap"} ${className}`}>{children}</td>;
@@ -36,6 +36,12 @@ export default function CompareTab({ m, onPick }) {
     plans: PLANS.filter((p) => !p.custom), bat, counts, sq, applianceOverrides, years: LIFE,
     price, rateGrowth: rateGrowth / 100, cppOn: custCppOn, currentPlanId: onPlan ? plan.id : null, monthlyActual: monthlyTotals, sys,
   }), [bat, counts, sq, applianceOverrides, price, rateGrowth, custCppOn, onPlan, plan.id, monthlyTotals, sys]);
+
+  // By state: one section per state, A-Z, best rate first inside each.
+  const [byState, setByState] = useState(true);
+  const groups = byState
+    ? PLANS_BY_STATE.map((s) => ({ key: s.st, title: s.n, rows: rates.filter((r) => r.plan.st === s.st) }))
+    : [{ key: "all", rows: rates }];
 
   const top = units[0];
   const winners = units.filter((u) => u.npv > 0).length;
@@ -78,7 +84,9 @@ export default function CompareTab({ m, onPick }) {
       </section>
 
       <section>
-        <SectionTitle>The same battery on other rates</SectionTitle>
+        <SectionTitle aside={
+          <Segmented label="Order rates" value={byState} onChange={setByState} options={[[true, "By state"], [false, "By savings"]]} />
+        }>The same battery on other rates</SectionTitle>
         <p className="text-[15px] text-zinc-600 leading-relaxed max-w-[720px] mb-4">
           {bat.n} at {fm(price)} in this home, on each rate in the library. It pays for itself on {paying} of {rates.length}. What
           matters is the gap between peak and cheap hours, not how expensive power is overall.
@@ -86,22 +94,29 @@ export default function CompareTab({ m, onPick }) {
         <div className="panel overflow-x-auto">
           <table className="w-full text-sm tabular-nums">
             <thead className="text-[13px] text-zinc-500"><tr>
-              <TH left>Rate</TH><TH>State</TH><TH>Summer gap</TH><TH left>Saves in year 1</TH><TH /><TH>Payback</TH><TH>After {LIFE} years</TH>
+              <TH left>Rate</TH>{!byState && <TH>State</TH>}<TH>Summer gap</TH><TH left>Saves in year 1</TH><TH /><TH>Payback</TH><TH>After {LIFE} years</TH>
             </tr></thead>
-            <tbody>
-              {rates.map(({ plan: p, saved, payback, net }) => (
-                <tr key={p.id} className={rowClass(p.id === plan.id)}>
-                  <TD left><Pick on={p.id === plan.id} onClick={() => { if (p.id !== plan.id) m.choosePlan(p.id); onPick(); }}>{p.n}</Pick>
-                    {p.ev && <span className="block text-xs text-amber-800">EV required</span>}</TD>
-                  <TD>{p.st}</TD>
-                  <TD>{Math.round(p.s.rPeak - (p.s.superOff ? p.s.rSuperOff : p.s.rOff))}¢</TD>
-                  <TD left className="w-[22%]"><Bar v={saved} max={maxRate} /></TD>
-                  <TD>{fm(saved)}</TD>
-                  <TD>{paybackText(payback, LIFE, saved)}</TD>
-                  <TD className={netClass(net)}>{fp(net)}</TD>
-                </tr>
-              ))}
-            </tbody>
+            {groups.map((g) => (
+              <tbody key={g.key}>
+                {g.title && (
+                  <tr className="border-t border-zinc-300 bg-zinc-100">
+                    <th scope="rowgroup" colSpan={6} className="px-3 py-2 text-left text-[13px] font-semibold text-zinc-900">{g.title}</th>
+                  </tr>
+                )}
+                {g.rows.map(({ plan: p, saved, payback, net }) => (
+                  <tr key={p.id} className={rowClass(p.id === plan.id)}>
+                    <TD left><Pick on={p.id === plan.id} onClick={() => { if (p.id !== plan.id) m.choosePlan(p.id); onPick(); }}>{p.n}</Pick>
+                      {p.ev && <span className="block text-xs text-amber-800">EV required</span>}</TD>
+                    {!byState && <TD>{p.st}</TD>}
+                    <TD>{Math.round(p.s.rPeak - (p.s.superOff ? p.s.rSuperOff : p.s.rOff))}¢</TD>
+                    <TD left className="w-[22%]"><Bar v={saved} max={maxRate} /></TD>
+                    <TD>{fm(saved)}</TD>
+                    <TD>{paybackText(payback, LIFE, saved)}</TD>
+                    <TD className={netClass(net)}>{fp(net)}</TD>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </div>
         <p className="text-xs text-zinc-500 mt-3 leading-relaxed max-w-[720px]">
