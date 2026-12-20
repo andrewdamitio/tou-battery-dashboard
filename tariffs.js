@@ -279,6 +279,8 @@ const norm = (a) => { const s = a.reduce((x, y) => x + y, 0); return a.map((x) =
 const build = (spec) => { const a = Array(24).fill(0); Object.entries(spec).forEach(([h, v]) => { a[+h] = v; }); return norm(a); };
 const span = (a, b, v = 1) => { const o = {}; for (let h = a; h < b; h++) o[h % 24] = v; return o; };
 
+const EVENING = build({ 6: .3, 7: .5, 8: .3, 9: .2, 10: .2, 11: .25, 12: .3, 13: .25, 14: .25, 15: .35, 16: .6, 17: 1.0, 18: 1.4, 19: 1.5, 20: 1.4, 21: 1.1, 22: .7, 23: .4 });
+
 export const PROFILES = {
   // Flat — always-on loads
   flat: norm(Array(24).fill(1)),
@@ -287,7 +289,12 @@ export const PROFILES = {
   // Heating — bimodal, morning and evening
   heating: build({ 0: .5, 1: .45, 2: .45, 3: .5, 4: .6, 5: .9, 6: 1.3, 7: 1.4, 8: 1.1, 9: .7, 10: .5, 11: .4, 12: .4, 13: .4, 14: .45, 15: .6, 16: .9, 17: 1.3, 18: 1.5, 19: 1.4, 20: 1.2, 21: 1.0, 22: .8, 23: .6 }),
   // Evening — occupancy-driven
-  evening: build({ 6: .3, 7: .5, 8: .3, 9: .2, 10: .2, 11: .25, 12: .3, 13: .25, 14: .25, 15: .35, 16: .6, 17: 1.0, 18: 1.4, 19: 1.5, 20: 1.4, 21: 1.1, 22: .7, 23: .4 }),
+  evening: EVENING,
+  // House baseline — half constant (fridge, networking, standby), half evening
+  // occupancy (lighting). Pure `evening` left the house drawing nothing from
+  // midnight to 6 AM and put over half the day's use in the peak window. The
+  // 50/50 split is an assumption, like every shape here.
+  baseline: EVENING.map((v) => 0.5 * v + 0.5 / 24),
   // Cooking — sharp morning and dinner peaks
   cooking: build({ 6: .3, 7: .7, 8: .4, 12: .5, 13: .3, 16: .6, 17: 1.4, 18: 1.6, 19: .9, 20: .3 }),
   // Chores — laundry/dishes, afternoon and evening
@@ -296,6 +303,9 @@ export const PROFILES = {
   overnight: build({ ...span(22, 24), ...span(0, 7) }),
   // Plug-in-on-arrival — EV plugged in at 6 PM with no timer
   evNoTimer: build({ 18: 1, 19: 1, 20: 1, 21: 1, 22: .8, 23: .6, 0: .4, 1: .2 }),
+  // Level 1 plugged in on arrival — 8 flat hours. The tapering shape above
+  // would put 1.9 kWh into one hour of a 1.4 kW charger.
+  evArriveL1: build({ ...span(18, 26) }),
   // Daytime — pool pumps, workshop
   daytime: build({ ...span(9, 18) }),
 };
@@ -324,7 +334,7 @@ export const APPLIANCE_CATS = [
     { id: "wac", n: "Window AC",            kwRun: 1.2,  hrsDay: 7,  sg: 3.6, volts: 120, cord: true,  prof: "cooling", season: "s" },
     { id: "pac", n: "Portable AC",          kwRun: 1.1,  hrsDay: 6,  sg: 3.3, volts: 120, cord: true,  prof: "cooling", season: "s" },
     { id: "cac", n: "Central AC",           szf: (q) => Math.max(2.5, 0.0022 * q), hrsDay: 8, sgMult: 3, volts: 240, cord: false, prof: "cooling", season: "s" },
-    { id: "fan", n: "Ceiling/box fans",     kwRun: 0.06, hrsDay: 10, sg: 0.1, volts: 120, cord: true,  prof: "evening", season: "s" },
+    { id: "fan", n: "Ceiling/box fans",     kwRun: 0.06, hrsDay: 10, sg: 0.1, volts: 120, cord: true,  prof: "cooling", season: "s" },
     { id: "deh", n: "Dehumidifier",         kwRun: 0.6,  hrsDay: 9,  sg: 1.8, volts: 120, cord: true,  prof: "flat",    season: "s" },
   ]},
   { t: "Heating (winter)", i: [
@@ -353,7 +363,7 @@ export const APPLIANCE_CATS = [
     { id: "wk",  n: "Workshop/tools",       kwRun: 1.0,  hrsDay: 1,  sg: 3.0, volts: 120, cord: true,  prof: "daytime", season: "all" },
   ]},
   { t: "EV charging", i: [
-    { id: "e1",  n: "EV Level 1 (1.4 kW)",  kwRun: 1.4,  hrsDay: 8,  sg: 1.4, volts: 120, cord: true,  prof: "evNoTimer", season: "all" },
+    { id: "e1",  n: "EV Level 1 (1.4 kW)",  kwRun: 1.4,  hrsDay: 8,  sg: 1.4, volts: 120, cord: true,  prof: "evArriveL1", season: "all" },
     { id: "e2",  n: "EV Level 2 (7.7 kW)",  kwRun: 7.7,  hrsDay: 3.5,sg: 7.7, volts: 240, cord: true,  prof: "overnight", season: "all" },
   ]},
 ];
@@ -361,7 +371,7 @@ export const APPLIANCE_CATS = [
 export const ALL_APPLIANCES = APPLIANCE_CATS.flatMap((c) => c.i);
 
 // Always-on house baseline (lighting, standby, main fridge, networking).
-// Roughly 0.09 kW plus 0.00013 kW/sq ft, shaped to the evening.
+// Average draw: roughly 0.09 kW plus 0.00013 kW/sq ft, shaped by PROFILES.baseline.
 export const baselineKw = (sq) => 0.09 + 0.00013 * sq;
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

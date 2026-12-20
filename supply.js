@@ -1,8 +1,7 @@
 // ---------------------------------------------------------------------------
 // supply.js — retail-choice supplier (LSE) economics
 //
-// Different business from the rest of this app. Here the firm is the customer's
-// electricity SUPPLIER. It doesn't own the battery; the customer already has
+// The Retail Choice Model. Here the firm is the customer's electricity SUPPLIER. It doesn't own the battery; the customer already has
 // one and installs software. Value comes from reducing the supplier's own cost
 // to serve, not from the customer's retail tariff.
 //
@@ -21,7 +20,7 @@
 // of this is used for a decision.
 // ---------------------------------------------------------------------------
 
-import { dispatchDay, loadShapeForMonth, dayCounts, RTE, chargeWindow, paybackYear } from "./model.js";
+import { dispatchDay, loadShapeForMonth, dayCounts, deliverableKwh, DEFAULT_SYS, paybackYear } from "./model.js";
 
 export const CAP_CONSTRUCTS = {
   "5CP": { n: "PJM 5CP", hours: 5, desc: "Average demand across the five highest RTO-wide load hours of the prior summer. Missing one costs 20% of the reduction, not all of it." },
@@ -107,13 +106,13 @@ export const MARKETS = [
 
 const SYNTH_PLAN = { summerMonths: [4, 5, 6, 7, 8], s: { peak: [] }, w: { peak: [] } };
 
-export function annualLoadShape({ counts, sq, bat, applianceOverrides, monthlyActual }) {
+export function annualLoadShape({ counts, sq, bat, applianceOverrides, monthlyActual, sys = DEFAULT_SYS }) {
   const months = [];
   let annualKwh = 0;
   for (let m = 0; m < 12; m++) {
     const ls = loadShapeForMonth({
       counts, sq, month: m, plan: SYNTH_PLAN, bat, applianceOverrides,
-      actualKwh: monthlyActual?.[m] ?? null,
+      actualKwh: monthlyActual?.[m] ?? null, sys,
     });
     const dc = dayCounts(m);
     const dayKwh = ls.total.reduce((a, b) => a + b, 0);
@@ -212,11 +211,11 @@ export function cpCapture({ forecastHit, availability, socReady, construct }) {
 export function supplierEconomics({
   market, loadShape, bat, plcMethod, capPrice, transRate, transSupplierBorne,
   forecastHit, availability, socReady, candidateDays, retailRate, ancillaryAdder,
-  scarcityHrs, scarcityPrice, includeScarcity,
+  scarcityHrs, scarcityPrice, includeScarcity, sys = DEFAULT_SYS,
 }) {
   const construct = market.capConstruct;
   const cap = cpCapture({ forecastHit, availability, socReady, construct });
-  const avail = bat.kw * 0.95;
+  const avail = deliverableKwh(bat, sys);
   const invKw = bat.pw;
 
   // --- 1. ENERGY: dispatch against wholesale price, all 12 months
@@ -224,12 +223,9 @@ export function supplierEconomics({
   loadShape.months.forEach((mo) => {
     const lmp = wholesaleShape(market, mo.m);
     const cents = lmp.map((p) => p / 10); // $/MWh -> ¢/kWh
-    // Real cheap-hour window, not a fixed guess -- same chargeWindow() the
-    // tariff-side dispatch (model.js) already uses for this exact purpose.
-    const cw = chargeWindow(cents);
     const r = dispatchDay({
       rateArr: cents, loadArr: mo.addressable, invKw, availKwh: avail,
-      chargeRate: cw.rate, chargeKw: bat.ck, chargeHrs: cw.hours,
+      chargeKw: bat.ck, rte: sys.rte,
     });
     energySaving += (r.valueUSD * mo.days.total);
     shiftedKwh += r.discharged * mo.days.total;
@@ -263,9 +259,15 @@ export function supplierEconomics({
     ? scarcityHrs * scarcityKw * ((scarcityPrice - market.lmpMean) / 1000) * cap.p
     : 0;
 
-  // Profile-based tags move the WRONG way: RTE losses raise monthly kWh.
-  const rteLossKwh = shiftedKwh * (1 / RTE - 1);
-  const profilePenalty = profileGated ? -(rteLossKwh * retailRate) / 100 : 0;
+  // Profile-based tags move the WRONG way: RTE losses raise monthly kWh, and a
+  // profile tag scales with monthly kWh. The losses' energy cost is already in
+  // energySaving (dispatchDay pays for them at the wholesale rate), so
+  // the penalty here is only the tag increase, priced like the tag itself.
+  const rteLossKwh = shiftedKwh * (1 / sys.rte - 1);
+  const tagRise = loadShape.annualKwh > 0 ? tag.plc * (rteLossKwh / loadShape.annualKwh) : 0;
+  const profilePenalty = profileGated
+    ? -tagRise * ((tag.applicable ? (capPrice / 1000) * 365 : 0) + (transSupplierBorne ? transRate : 0))
+    : 0;
 
   const total = energySaving + capacitySaving + transSaving + scarcitySaving + profilePenalty;
 
@@ -302,8 +304,15 @@ export function supplierEconomics({
 // ---------------------------------------------------------------------------
 
 export function supplierBusiness({ econ, sharePct, cac, softwareMo, churnPct, years, discount, lagYears, termContract }) {
-  const shareCustomer = econ.total * (sharePct / 100);
+  // Only a positive saving gets shared -- a customer can't be handed a
+  // negative credit; when the total is negative the firm eats all of it.
+  const shareCustomer = Math.max(0, econ.total) * (sharePct / 100);
   const keepFirm = econ.total - shareCustomer;
+  // Firm's fraction of each value line, applied uniformly below so the cash
+  // flows add up to keepFirm (including the profile penalty, which they
+  // previously left out entirely).
+  const keepFrac = econ.total > 0 ? 1 - sharePct / 100 : 1;
+  const penalty = econ.total - econ.capacitySaving - econ.transSaving - econ.energySaving - econ.scarcitySaving;
 
   // Capacity + transmission settle a delivery year late. A customer who
   // leaves before settlement hands the reduced tag to the next supplier free.
@@ -322,15 +331,15 @@ export function supplierBusiness({ econ, sharePct, cac, softwareMo, churnPct, ye
   for (let y = 1; y <= years; y++) {
     const startSurv = survivors;
     survivors *= 1 - churnPct / 100;
-    const tagValue = (econ.capacitySaving + econ.transSaving) * (1 - sharePct / 100) * startSurv * (y > lagYears ? retainFrac : 0);
-    const promptValue = (econ.energySaving + econ.scarcitySaving) * (1 - sharePct / 100) * startSurv;
+    const tagValue = (econ.capacitySaving + econ.transSaving) * keepFrac * startSurv * (y > lagYears ? retainFrac : 0);
+    const promptValue = (econ.energySaving + econ.scarcitySaving + penalty) * keepFrac * startSurv;
     const cost = softwareMo * 12 * startSurv;
     const net = tagValue + promptValue - cost;
     flows.push(net);
     rows.push({ y, survivors: startSurv, tagValue, promptValue, cost, net });
   }
 
-  const forfeited = (econ.capacitySaving + econ.transSaving) * (1 - sharePct / 100) * (1 - retainFrac);
+  const forfeited = (econ.capacitySaving + econ.transSaving) * keepFrac * (1 - retainFrac);
 
   // Same crossing-detection algorithm as model.js's paybackYear (immediate-
   // payback and divide-by-zero edge cases already handled there) -- reused

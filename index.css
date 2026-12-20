@@ -1,6 +1,45 @@
 @import "@tabler/icons-webfont/dist/tabler-icons.min.css";
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
 
-.font-display { font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif; }
-.font-data { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace; font-variant-numeric: tabular-nums; }
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+  /* Neutrals pulled toward slate. 400 is dark enough for small text on white. */
+  --color-zinc-50: #f4f6f7;
+  --color-zinc-100: #ebeff1;
+  --color-zinc-200: #dce2e5;
+  --color-zinc-300: #c3ccd1;
+  --color-zinc-400: #6a7780;
+  --color-zinc-500: #55626c;
+  --color-zinc-600: #414d56;
+  --color-zinc-700: #303b44;
+  --color-zinc-800: #202a32;
+  --color-zinc-900: #14202b;
+}
+
+@layer base {
+  html { background: var(--color-zinc-50); }
+  body {
+    margin: 0;
+    background: var(--color-zinc-50);
+    color: var(--color-zinc-900);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  h1, h2, h3 { text-wrap: balance; }
+  button, select, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-blue-600); outline-offset: 2px; }
+}
+
+@layer components {
+  /* White surface for every input group, readout, and list. */
+  .panel { @apply bg-white border border-zinc-200 rounded-xl; }
+  .field { @apply p-2 text-sm rounded-md border border-zinc-300 bg-white min-w-0; }
+  .field-select { @apply p-2.5 text-sm rounded-lg border border-zinc-300 bg-white min-w-0; }
+  .field-label { @apply text-xs text-zinc-500; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
