@@ -12,6 +12,7 @@ import ProgramsTab from "./ProgramsTab.jsx";
 
 // Two tools for two audiences. Homeowners find the battery for their home;
 // distributors find the markets where selling or running batteries pays.
+// Distributor pages are grouped by business model: who owns the battery.
 const SECTIONS = [
   {
     id: "home", label: "For homeowners", icon: "ti-home-bolt",
@@ -24,16 +25,24 @@ const SECTIONS = [
   {
     id: "biz", label: "For distributors", icon: "ti-building-store",
     views: [
-      { id: "markets", label: "Market pathways" },
-      { id: "sell", label: "Sell to owners" },
-      { id: "operator", label: "Operator economics" },
-      { id: "fleet", label: "Fleet and funding" },
-      { id: "retail", label: "Retail choice" },
-      { id: "programs", label: "Export programs" },
+      { id: "markets", label: "Market pathways", group: "Overview" },
+      { id: "sell", label: "Sell to owners", group: "Customer owns it" },
+      { id: "operator", label: "Unit economics", group: "You own it" },
+      { id: "fleet", label: "Fleet and funding", group: "You own it" },
+      { id: "retail", label: "Retail choice", group: "You supply power" },
+      { id: "programs", label: "Export programs", group: "Reference" },
     ],
   },
 ];
 const ALL_VIEWS = SECTIONS.flatMap((s) => s.views.map((v) => v.id));
+
+/** Views in order, gathered under their group label (one unlabeled group if none). */
+const groupsOf = (views) => views.reduce((gs, v) => {
+  const last = gs.at(-1);
+  if (last && last.label === v.group) last.views.push(v);
+  else gs.push({ label: v.group, views: [v] });
+  return gs;
+}, []);
 
 // The open view lives in the URL hash, so any of them can be linked to.
 const viewFromHash = () => {
@@ -81,12 +90,19 @@ export default function App() {
       </header>
 
       <main className={`mx-auto px-4 sm:px-6 pt-6 pb-16 ${view === "programs" ? "max-w-[1000px]" : "max-w-[1240px]"}`}>
-        <nav aria-label={section.label} className="flex p-1 mb-5 rounded-lg bg-zinc-200/70 gap-1 overflow-x-auto w-fit max-w-full">
-          {section.views.map((v) => (
-            <button key={v.id} onClick={() => setView(v.id)} aria-current={view === v.id ? "page" : undefined}
-              className={`px-3.5 py-1.5 text-sm font-medium rounded-md whitespace-nowrap transition-colors ${view === v.id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-900"}`}>
-              {v.label}
-            </button>
+        <nav aria-label={section.label} className="flex flex-wrap items-end gap-x-3 gap-y-2.5 mb-5">
+          {groupsOf(section.views).map((g) => (
+            <div key={g.label ?? "all"} role={g.label ? "group" : undefined} aria-label={g.label} className="max-w-full">
+              {g.label && <div className="text-xs font-medium text-zinc-500 mb-1 px-1">{g.label}</div>}
+              <div className="flex p-1 rounded-lg bg-zinc-200/70 gap-1 overflow-x-auto w-fit max-w-full">
+                {g.views.map((v) => (
+                  <button key={v.id} onClick={() => setView(v.id)} aria-current={view === v.id ? "page" : undefined}
+                    className={`px-3.5 py-1.5 text-sm font-medium rounded-md whitespace-nowrap transition-colors ${view === v.id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-900"}`}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
 

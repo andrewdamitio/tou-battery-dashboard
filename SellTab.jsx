@@ -21,7 +21,7 @@ function Inputs({ m }) {
           hint={`${LIFE} years is the most generous case. Many buyers want their money back sooner, which lowers what you can charge.`} />
       </InputGroup>
       <InputGroup title="Cost of each sale">
-        <Slider stack label="Hardware cost" value={m.hwPct} onChange={m.setHwPct} min={30} max={100} step={5} fmt={(v) => `${v}% of list, ${fm(sale.hw)}`} hint="Shared with Operator economics." />
+        <Slider stack label="Hardware cost" value={m.hwPct} onChange={m.setHwPct} min={30} max={100} step={5} fmt={(v) => `${v}% of list, ${fm(sale.hw)}`} hint="Shared with Unit economics." />
         <NumberField label="Winning the customer" value={m.saleCac} onChange={m.setSaleCac} step={25} unit="$" />
         <NumberField label="Shipping, card fees" value={m.shipping} onChange={m.setShipping} step={10} unit="$" />
         <Slider stack label="Returns and warranty" value={m.returnsPct} onChange={m.setReturnsPct} min={0} max={25} fmt={(v) => v + "% of price"} />
@@ -35,7 +35,8 @@ function Inputs({ m }) {
             <Slider stack label="Cancel each year" value={m.softChurn} onChange={m.setSoftChurn} min={0} max={60} step={5} fmt={(v) => v + "%"} />
           </>
         )}
-        <Slider stack label="Discount rate" value={m.discount} onChange={m.setDiscount} min={4} max={25} fmt={(v) => v + "%"} hint="Your cost of money. Only matters here if there's a software fee." />
+        <Slider stack label="Discount rate" value={m.discount} onChange={m.setDiscount} min={4} max={25} fmt={(v) => v + "%"} disabled={m.softFee === 0}
+          hint={m.softFee === 0 ? "Your cost of money. Not used until there's a software fee." : "Your cost of money, for valuing the fees over time."} />
       </InputGroup>
       <div className="p-4"><Note tone="amber">These costs are placeholders, not quotes. Replace them with real supplier, shipping, and returns figures before relying on the result.</Note></div>
     </>
@@ -114,7 +115,7 @@ function VersusOperating({ m }) {
           <tr key={l} className="border-t border-zinc-100 align-top"><td className="py-2 text-zinc-700">{l}</td><td className="py-2 pl-3 text-right">{a}</td><td className="py-2 pl-3 text-right">{b}</td></tr>
         ))}</tbody>
       </table>
-      <p className="text-xs text-zinc-500 mt-2">"Operate it" is the offer set on Operator economics, for the same customer.{m.installCost > 0 ? ` The owner's net includes paying ${fm(m.installCost)} to wire it in.` : ""}</p>
+      <p className="text-xs text-zinc-500 mt-2">"Operate it" is the offer set on Unit economics, for the same customer.{m.installCost > 0 ? ` The owner's net includes paying ${fm(m.installCost)} to wire it in.` : ""}</p>
     </section>
   );
 }

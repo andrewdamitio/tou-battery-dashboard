@@ -26,7 +26,7 @@ export default function FleetTab({ m }) {
         <Slider stack label="Minimum bid size" value={minAggKw} onChange={setMinAggKw} min={20} max={1000} step={10} fmt={(v) => v + " kW"}
           hint="100 kW approximates the minimum for California's Proxy Demand Resource. Confirm it in the current CAISO manual." />
       </InputGroup>
-      <div className="p-4 text-[13px] text-zinc-500 leading-relaxed">Pricing, costs, and customers leaving come from Operator economics.</div>
+      <div className="p-4 text-[13px] text-zinc-500 leading-relaxed">Pricing, costs, and customers leaving come from Unit economics.</div>
     </>
   );
   return (
@@ -34,7 +34,7 @@ export default function FleetTab({ m }) {
     <ScenarioBar m={m} />
     <InputsAndResults inputs={inputs}>
       <PageAnswer title={net >= 0 ? `Needs ${fm(fleet.peakFunding)} and returns ${pct(fleet.fleetIRR)} a year` : `Needs ${fm(fleet.peakFunding)} and is still ${fm(-net)} short after ${LIFE} years`}>
-        The Operator economics deal repeated across {fleet.deployed.toLocaleString()} homes.{" "}
+        The Unit economics deal repeated across {fleet.deployed.toLocaleString()} homes.{" "}
         {net < 0 ? "Each unit loses money, so deploying more only deepens the hole. Fix the single-unit deal first." : "More units scale the result, but also the money you need before it comes back."}
       </PageAnswer>
 
