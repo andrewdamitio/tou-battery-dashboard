@@ -100,6 +100,14 @@ function CostSection({ m }) {
   );
 }
 
+/** "+ $2,000 to wire in, − $500 incentive" — or "" when the sticker is the whole price. */
+function extras(type, costs) {
+  const parts = [];
+  if (type === "home" && costs.install > 0) parts.push(`+ ${fm(costs.install)} to wire in`);
+  if (costs.incentive > 0) parts.push(`− ${fm(costs.incentive)} incentive`);
+  return parts.join(", ");
+}
+
 function GoalSection({ m }) {
   const reserve = Math.round(m.sys.reserve * 100);
   return (
@@ -135,10 +143,10 @@ function TypeCards({ m, sweeps, recs, view, setView, rec }) {
               <p className="text-[13px] text-zinc-600 leading-relaxed mb-3">{TYPE[t].how}</p>
               <div className="grid grid-cols-3 gap-2 text-sm tabular-nums">
                 <div><div className="text-xs text-zinc-500">{ok ? "Best size" : "Closest"}</div><div className="font-semibold">{kwhText(r.kwh)}</div></div>
-                <div><div className="text-xs text-zinc-500">Cost</div><div className="font-semibold">{fm(r.price)}</div></div>
+                <div><div className="text-xs text-zinc-500">Sticker price</div><div className="font-semibold">{fm(r.hardware)}</div></div>
                 <div><div className="text-xs text-zinc-500">After {LIFE} yrs</div><div className={`font-semibold ${r.net > 0 ? "text-green-700" : "text-red-600"}`}>{fp(r.net)}</div></div>
               </div>
-              <p className="text-xs text-zinc-500 mt-2.5">Can reach {reach}% of your peak-hour use.</p>
+              <p className="text-xs text-zinc-500 mt-2.5">{extras(t, m.sizeCosts) && <>{extras(t, m.sizeCosts)}, so {fm(r.price)} all in. </>}Can reach {reach}% of your peak-hour use.</p>
             </button>
           );
         })}
@@ -153,7 +161,8 @@ function TypeCards({ m, sweeps, recs, view, setView, rec }) {
   );
 }
 
-function SizeChart({ rows, pickKwh, type }) {
+function SizeChart({ rows, pickKwh, type, costs }) {
+  const allIn = !!extras(type, costs);
   const data = rows.map((r) => ({ kwh: r.kwh, Saved: Math.round(r.saved), Price: Math.round(r.price), net: r.net }));
   return (
     <section className="mb-9">
@@ -175,8 +184,8 @@ function SizeChart({ rows, pickKwh, type }) {
             <Line isAnimationActive={false} type="linear" dataKey="Saved" stroke={C.battery} strokeWidth={2} dot={{ r: 4, fill: C.battery, stroke: "#fff", strokeWidth: 2 }} />
           </ComposedChart>
         </ResponsiveContainer>
-        <DataTable head={["Size", "Price", `Saved, ${LIFE} yrs`, "Year 1", "Payback", "Net"]}
-          rows={rows.map((r) => [kwhText(r.kwh), fm(r.price), fm(r.saved), fm(r.yr1), paybackText(r.payback, LIFE, r.yr1), fp(r.net)])} />
+        <DataTable head={["Size", "Sticker price", ...(allIn ? ["All in"] : []), `Saved, ${LIFE} yrs`, "Year 1", "Payback", "Net"]}
+          rows={rows.map((r) => [kwhText(r.kwh), fm(r.hardware), ...(allIn ? [fm(r.price)] : []), fm(r.saved), fm(r.yr1), paybackText(r.payback, LIFE, r.yr1), fp(r.net)])} />
       </div>
     </section>
   );
@@ -213,23 +222,26 @@ function Spec({ spec, type, chosen }) {
 }
 
 function Products({ m, products, type, onCheck }) {
-  const head = ["Battery", "Size", "Output", "Price, all in", "Saves yr 1", "Payback", `After ${LIFE} yrs`, "Meets the spec"];
+  const allIn = !!extras(type, m.sizeCosts);
+  const head = ["Battery", "Size", "Output", "Sticker price", ...(allIn ? ["All in"] : []), "Saves yr 1", "Payback", `After ${LIFE} yrs`, "Meets the spec"];
+  const last = head.length - 1;
   const label = { size: "size", power: "output", voltage: "240V", charge: "charging", cycles: "cycles" };
   const misses = (r) => Object.entries(r.meets).filter(([k, ok]) => !ok && label[k]).map(([k]) => label[k]);
   const csv = () => downloadCsv(`batteries-${m.plan.id}-${type}.csv`, head, products.map((r) => [
-    r.bat.n, r.bat.kw, r.bat.pw, Math.round(r.cost), Math.round(r.yr1), r.payback === Infinity ? "" : r.payback.toFixed(1), Math.round(r.npv), misses(r).length ? "short on " + misses(r).join(", ") : "yes",
+    r.bat.n, r.bat.kw, r.bat.pw, Math.round(r.sticker), ...(allIn ? [Math.round(r.cost)] : []), Math.round(r.yr1), r.payback === Infinity ? "" : r.payback.toFixed(1), Math.round(r.npv), misses(r).length ? "short on " + misses(r).join(", ") : "yes",
   ]));
   return (
     <section className="mb-9">
       <SectionTitle aside={<CsvButton onClick={csv} />}>Batteries that fit, {TYPE[type].short.toLowerCase()}</SectionTitle>
       <p className="text-sm text-zinc-600 mb-3 leading-relaxed max-w-[720px]">
-        Each one modeled in your home on its own output, charging, and outlet limits, at the price you've set{type === "home" ? `, plus ${fm(m.sizeCosts.install)} to wire it in. Only units with a home-connection option are listed` : ""}.
+        Each one modeled in your home on its own output, charging, and outlet limits. Sticker prices are list prices unless you've
+        entered your own under Check one battery{allIn ? `; all in is the sticker price ${extras(type, m.sizeCosts)}` : ""}.{type === "home" ? " Only units with a home-connection option are listed." : ""}
         Choose one to see how it runs, hour by hour.
       </p>
       <div className="panel overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
           <thead className="text-[13px] text-zinc-500"><tr>
-            {head.map((h, i) => <th key={h} className={`py-2 px-3 font-medium whitespace-nowrap ${i === 0 || i === 7 ? "text-left" : "text-right"}`}>{h}</th>)}
+            {head.map((h, i) => <th key={h} className={`py-2 px-3 font-medium whitespace-nowrap ${i === 0 || i === last ? "text-left" : "text-right"}`}>{h}</th>)}
           </tr></thead>
           <tbody>{products.map((r) => {
             const miss = misses(r);
@@ -241,7 +253,8 @@ function Products({ m, products, type, onCheck }) {
                 </td>
                 <td className="py-2 px-3 text-right whitespace-nowrap">{r.bat.kw} kWh</td>
                 <td className="py-2 px-3 text-right whitespace-nowrap">{r.bat.pw} kW, {r.bat.vo}V</td>
-                <td className="py-2 px-3 text-right">{fm(r.cost)}</td>
+                <td className="py-2 px-3 text-right font-medium text-zinc-900">{fm(r.sticker)}</td>
+                {allIn && <td className="py-2 px-3 text-right">{fm(r.cost)}</td>}
                 <td className="py-2 px-3 text-right">{fm(r.yr1)}</td>
                 <td className="py-2 px-3 text-right whitespace-nowrap">{paybackText(r.payback, LIFE, r.yr1)}</td>
                 <td className={`py-2 px-3 text-right font-medium ${r.npv > 0 ? "text-green-700" : "text-red-600"}`}>{fp(r.npv)}</td>
@@ -354,7 +367,7 @@ export default function SizeTab({ m, onCheck }) {
   }), stateRates.length > 0);
 
   const best = recs[view].best;
-  const show = pick ?? best;
+  const show = pick ?? sweeps[view].find((r) => r.kwh === specKwh);
   const bestProduct = products[0];
   const inTime = best.yearly.slice(0, target).reduce((a, b) => a + b, 0);
   const where = plan.custom ? "on your rate" : `on ${plan.n}`;
@@ -378,9 +391,9 @@ export default function SizeTab({ m, onCheck }) {
       </PageAnswer>
 
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-8">
-        <Metric label="Size" value={kwhText(specKwh)} sub={`${TYPE[view].short.toLowerCase()}, ${spec.usableKwh.toFixed(1)} kWh usable`} />
-        <Metric label="Output" value={`${spec.powerKw} kW`} sub={view === "outlet" ? (spec.needs240 ? "with 240V outlets" : "120V outlets are enough") : "continuous"} />
-        <Metric label="Saves in year 1" value={fm(show.yr1)} sub={`at ${fm(show.price)}, all in`} />
+        <Metric label="Size" value={kwhText(specKwh)} sub={`${TYPE[view].short.toLowerCase()}, ${spec.powerKw} kW${view === "outlet" && spec.needs240 ? " at 240V" : ""}`} />
+        <Metric label="Sticker price" value={fm(show.hardware)} sub={extras(view, costs) ? `${extras(view, costs)}: ${fm(show.price)} all in` : `at ${fm(costs.perKwh)}/kWh + ${fm(costs.base)}`} />
+        <Metric label="Saves in year 1" value={fm(show.yr1)} sub={premiumYr > 0 ? "after the plan fee" : `${spec.usableKwh.toFixed(1)} kWh usable a day`} />
         <Metric label="Payback" value={paybackText(show.payback, LIFE, show.yr1)} sub={`you'd accept ${target} years`} positive={show.payback <= target} />
       </div>
 
@@ -388,7 +401,7 @@ export default function SizeTab({ m, onCheck }) {
       {m.loadInputMode === "appliances" && !Object.keys(m.counts).length && <div className="mb-6"><Note>Only always-on use is counted so far. Add your appliances, or enter your bills, before trusting the size.</Note></div>}
 
       <TypeCards m={m} sweeps={sweeps} recs={recs} view={view} setView={setView} rec={rec} />
-      <SizeChart rows={sweeps[view]} pickKwh={pick?.kwh ?? null} type={view} />
+      <SizeChart rows={sweeps[view]} pickKwh={pick?.kwh ?? null} type={view} costs={costs} />
       <Spec spec={spec} type={view} chosen={!!pick} />
       <Products m={m} products={products} type={view} onCheck={(b) => onCheck(b, view)} />
       <OtherRates m={m} scan={scan} current={recs[view]} type={view} />

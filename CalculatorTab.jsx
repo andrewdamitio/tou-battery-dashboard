@@ -61,8 +61,9 @@ function Stats({ m }) {
   const life = custArb.cycles > 0 ? bat.cyc / custArb.cycles : Infinity;
   return (
     <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-8">
-      <Metric label={`Net after ${LIFE} years`} value={fp(owner.net)} sub={`after paying ${fm(price)}`} positive={owner.net > 0} />
-      <Metric label="Break-even price" value={fm(owner.breakEvenPrice)} sub={`the most it's worth paying, over ${LIFE} years`} />
+      <Metric label={bat.custom || price === bat.c ? "Sticker price" : "Your price"} value={fm(price)} positive={price > 0 ? price <= owner.breakEvenPrice : undefined}
+        sub={`${!bat.custom && price !== bat.c ? `list ${fm(bat.c)}; ` : ""}worth up to ${fm(owner.breakEvenPrice)} here`} />
+      <Metric label={`Net after ${LIFE} years`} value={fp(owner.net)} sub="savings minus the price" positive={owner.net > 0} />
       <Metric label="Peak-hour use covered" value={Math.round(covered * 100) + "%"} sub={`${Math.round(custArb.peakCoveredKwh).toLocaleString()} of ${Math.round(custArb.peakKwh).toLocaleString()} kWh a year`} />
       <Metric label="Battery wear" value={`${Math.round(custArb.cycles)} cycles/yr`} positive={life < LIFE ? false : undefined}
         sub={life === Infinity ? "never used" : life >= 25 ? `rated ${bat.cyc.toLocaleString()}, so 25+ years` : `reaches its rated ${bat.cyc.toLocaleString()} in ${life.toFixed(0)} years`} />

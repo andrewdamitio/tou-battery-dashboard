@@ -138,5 +138,5 @@ export function rankProducts({ args, reach, batteries, priceOf, costs, premiumYr
     ...args, sys, batteries: fits, years, discount: 0, premiumYr, rateGrowth,
     priceOf: (b) => installedPrice(priceOf(b), reach, costs),
   });
-  return ranked.map((r) => ({ ...r, meets: spec ? meetsSpec(r.bat, spec, reach) : null }));
+  return ranked.map((r) => ({ ...r, sticker: priceOf(r.bat), meets: spec ? meetsSpec(r.bat, spec, reach) : null }));
 }

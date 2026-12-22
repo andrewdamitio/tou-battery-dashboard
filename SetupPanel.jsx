@@ -125,7 +125,7 @@ function BatterySection({ m, onCompare }) {
         <option value={customBat.id}>Enter my own battery</option>
         {BAT_CLASSES.map((c) => (
           <optgroup key={c.id} label={c.n}>
-            {BATTERIES.filter((b) => b.ct === c.id).map((b) => <option key={b.id} value={b.id}>{b.n} – {b.kw} kWh, {b.vo}V</option>)}
+            {BATTERIES.filter((b) => b.ct === c.id).map((b) => <option key={b.id} value={b.id}>{b.n} – {b.kw} kWh, {b.vo}V, {fm(b.c)}</option>)}
           </optgroup>
         ))}
       </select>
