@@ -1,7 +1,7 @@
 // The owner's inputs: rate, battery, home, and how the battery is run.
 
 import { Fragment, useState } from "react";
-import { PLANS, PLANS_BY_STATE, BATTERIES, BAT_CLASSES, APPLIANCE_CATS, MONTHS, baselineKw } from "./tariffs.js";
+import { PLANS, PLANS_BY_STATE, BATTERIES, BAT_CLASSES, APPLIANCE_CATS, MONTHS, HOME_PRESETS, baselineKw } from "./tariffs.js";
 import { servabilityFailure, deliverableKwh, DEFAULT_SYS } from "./model.js";
 import { EV_CAT, LIFE } from "./useDashboard.js";
 import { fm, fp, Row, Slider, Note, Segmented, Check, InputGroup } from "./ui.jsx";
@@ -9,12 +9,6 @@ import { fm, fp, Row, Slider, Note, Segmented, Check, InputGroup } from "./ui.js
 const CUSTOM_PLAN_ID = PLANS.find((p) => p.custom).id;
 const num = (v, lo = 0, hi = Infinity) => Math.min(hi, Math.max(lo, +v || 0));
 
-// Starting points only; every count stays editable.
-const PRESETS = [
-  { id: "apt", n: "Apartment", sq: 800, counts: { wac: 1, tv: 1, mw: 1, pc: 1 } },
-  { id: "fam", n: "Family home", sq: 2000, counts: { cac: 1, xfr: 1, fan: 2, tv: 2, pc: 1, mw: 1, dw: 1, ws: 1, dr: 1, ov: 1 } },
-  { id: "all", n: "All-electric", sq: 2200, counts: { cac: 1, hp: 1, wh: 1, xfr: 1, tv: 2, pc: 1, mw: 1, dw: 1, ws: 1, dr: 1, ck: 1, ov: 1, e2: 1 } },
-];
 
 function More({ label, children, open }) {
   return (
@@ -35,7 +29,7 @@ function Num({ label, value, onChange, ...rest }) {
 
 // ---------------------------------------------------------------------------
 
-function RateSection({ m }) {
+export function RateSection({ m }) {
   const { plan, custom, setCustom } = m;
   const set = (k, v) => setCustom((p) => ({ ...p, [k]: v }));
   return (
@@ -275,7 +269,7 @@ function Calibration({ m }) {
   );
 }
 
-function HomeSection({ m }) {
+export function HomeSection({ m }) {
   const yearly = m.impliedMonthlyKwh.reduce((a, b) => a + b, 0);
   return (
     <InputGroup title="Your home">
@@ -284,7 +278,7 @@ function HomeSection({ m }) {
         <>
           <div className="flex items-center gap-2 flex-wrap text-[13px]">
             <span className="text-zinc-500">Start from</span>
-            {PRESETS.map((p) => (
+            {HOME_PRESETS.map((p) => (
               <button key={p.id} type="button" onClick={() => { m.setSq(p.sq); m.setCounts(p.counts); }} className="px-2.5 py-1 rounded-full border border-zinc-300 text-zinc-700 hover:border-zinc-500">{p.n}</button>
             ))}
           </div>

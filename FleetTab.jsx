@@ -2,6 +2,7 @@
 
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ResponsiveContainer } from "recharts";
 import { LIFE } from "./useDashboard.js";
+import ScenarioBar from "./ScenarioBar.jsx";
 import { fm, pct, Metric, Row, Slider, Note, NumberField, SectionTitle, InputGroup, InputsAndResults, PageAnswer, C, AXIS, GRID, TOOLTIP_STYLE } from "./ui.jsx";
 
 export default function FleetTab({ m }) {
@@ -29,6 +30,8 @@ export default function FleetTab({ m }) {
     </>
   );
   return (
+    <>
+    <ScenarioBar m={m} />
     <InputsAndResults inputs={inputs}>
       <PageAnswer title={net >= 0 ? `Needs ${fm(fleet.peakFunding)} and returns ${pct(fleet.fleetIRR)} a year` : `Needs ${fm(fleet.peakFunding)} and is still ${fm(-net)} short after ${LIFE} years`}>
         The Operator economics deal repeated across {fleet.deployed.toLocaleString()} homes.{" "}
@@ -78,5 +81,6 @@ export default function FleetTab({ m }) {
         </div>
       </div>
     </InputsAndResults>
+    </>
   );
 }

@@ -227,10 +227,10 @@ export const PLANS = [
   },
 ];
 
-const STATE_NAMES = {
+export const STATE_NAMES = {
   AZ: "Arizona", CA: "California", CO: "Colorado", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho",
-  IL: "Illinois", MA: "Massachusetts", NC: "North Carolina", NV: "Nevada", NY: "New York", OR: "Oregon",
-  TX: "Texas", UT: "Utah", VA: "Virginia", WA: "Washington",
+  IL: "Illinois", MA: "Massachusetts", MD: "Maryland", NC: "North Carolina", NJ: "New Jersey", NV: "Nevada",
+  NY: "New York", OR: "Oregon", PA: "Pennsylvania", TX: "Texas", UT: "Utah", VA: "Virginia", WA: "Washington",
 };
 
 /** Library plans grouped for browsing: states A-Z, then plans A-Z in each. */
@@ -417,11 +417,27 @@ export const DR_PROGRAMS = [
 ];
 
 export const HARDWIRED_ONLY = [
-  { n: "ConnectedSolutions (MA/NH/RI)", v: "$225–$275/kW-summer, +$50/kW-winter; ConnectedSolutions+ pilot to $400/kW (Jun 2026). CT closed to new enrollment Dec 2023." },
-  { n: "ConEd BYOB (NY)", v: "$100/kW seasonal average performance; approved service providers only." },
-  { n: "PSEG-LI Battery Storage Rewards (NY)", v: "$250/kWh upfront, cap $6,250; ~10 events/yr May–Sep." },
-  { n: "SRP Battery Partner (AZ)", v: "$110/kW-yr." },
-  { n: "Duke PowerPair / Battery Control (NC)", v: "~$6.50/kW-mo." },
-  { n: "Rocky Mountain Power Wattsmart (UT)", v: "$1,000 upfront + $15/kW-yr as restructured mid-2026." },
-  { n: "HECO BYOD+ (HI)", v: "Export credits; requires interconnected ESS." },
+  { n: "ConnectedSolutions (MA/NH/RI)", st: ["MA", "NH", "RI"], v: "$225–$275/kW-summer, +$50/kW-winter; ConnectedSolutions+ pilot to $400/kW (Jun 2026). CT closed to new enrollment Dec 2023." },
+  { n: "ConEd BYOB (NY)", st: ["NY"], v: "$100/kW seasonal average performance; approved service providers only." },
+  { n: "PSEG-LI Battery Storage Rewards (NY)", st: ["NY"], v: "$250/kWh upfront, cap $6,250; ~10 events/yr May–Sep." },
+  { n: "SRP Battery Partner (AZ)", st: ["AZ"], v: "$110/kW-yr." },
+  { n: "Duke PowerPair / Battery Control (NC)", st: ["NC"], v: "~$6.50/kW-mo." },
+  { n: "Rocky Mountain Power Wattsmart (UT)", st: ["UT"], v: "$1,000 upfront + $15/kW-yr as restructured mid-2026." },
+  { n: "HECO BYOD+ (HI)", st: ["HI"], v: "Export credits; requires interconnected ESS." },
+];
+
+// ---------------------------------------------------------------------------
+// HOME TYPES
+//
+// Starting points for the homeowner's setup, and the customer segments a
+// distributor's markets are tested against. Counts refer to APPLIANCE_CATS.
+// An EV here plugs in on arrival unless the setup says it runs on a timer.
+// ---------------------------------------------------------------------------
+
+const FAMILY = { cac: 1, xfr: 1, fan: 2, tv: 2, pc: 1, mw: 1, dw: 1, ws: 1, dr: 1, ov: 1 };
+export const HOME_PRESETS = [
+  { id: "apt", n: "Apartment", sq: 800, counts: { wac: 1, tv: 1, mw: 1, pc: 1 }, pl: "apartments", desc: "800 sq ft, window AC, no EV" },
+  { id: "fam", n: "Family home", sq: 2000, counts: FAMILY, pl: "family homes", desc: "2,000 sq ft, central AC, gas heat" },
+  { id: "fev", n: "Family home with an EV", sq: 2000, counts: { ...FAMILY, e1: 1 }, pl: "families with an EV", desc: "The family home, plus a Level 1 charger used on arrival" },
+  { id: "all", n: "All-electric", sq: 2200, counts: { cac: 1, hp: 1, wh: 1, xfr: 1, tv: 2, pc: 1, mw: 1, dw: 1, ws: 1, dr: 1, ck: 1, ov: 1, e2: 1 }, pl: "all-electric homes", desc: "2,200 sq ft, heat pump, electric water heat, Level 2 EV" },
 ];

@@ -22,6 +22,12 @@
 
 import { dispatchDay, loadShapeForMonth, dayCounts, deliverableKwh, DEFAULT_SYS, paybackYear } from "./model.js";
 
+/** Retail choice's starting assumptions, shared with Market pathways. */
+export const SUPPLIER_DEFAULTS = {
+  forecastHit: 80, availability: 85, socReady: 90,
+  sharePct: 50, cac: 120, softwareMo: 1.5, churnPct: 25, termContract: false,
+};
+
 export const CAP_CONSTRUCTS = {
   "5CP": { n: "PJM 5CP", hours: 5, desc: "Average demand across the five highest RTO-wide load hours of the prior summer. Missing one costs 20% of the reduction, not all of it." },
   "1CP": { n: "NYISO 1CP", hours: 1, desc: "Demand during the single system peak hour. Genuine cliff — miss it and the year's reduction is zero." },

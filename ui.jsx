@@ -209,6 +209,53 @@ export function PageAnswer({ title, children, jump = "Change the assumptions" })
   );
 }
 
+/** Saves a table as a CSV file. */
+export function downloadCsv(filename, head, rows) {
+  const cell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const csv = [head, ...rows].map((r) => r.map(cell).join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export function CsvButton({ onClick }) {
+  return (
+    <button type="button" onClick={onClick} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 hover:text-blue-900">
+      <i className="ti ti-download text-[15px]" aria-hidden="true" />Download CSV
+    </button>
+  );
+}
+
+/** A scan that's still running. */
+export function Progress({ value, children }) {
+  return (
+    <div role="status" className="flex items-center gap-3 text-[13px] text-zinc-600">
+      <div className="h-1.5 w-40 rounded-full bg-zinc-200 overflow-hidden">
+        <div className="h-full rounded-full bg-blue-600 transition-[width]" style={{ width: `${Math.round(value * 100)}%` }} />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const CHIP = {
+  yes: ["ti-circle-check", "text-green-800 bg-green-50"],
+  no: ["ti-circle-x", "text-red-800 bg-red-50"],
+  near: ["ti-adjustments", "text-amber-900 bg-amber-50"],
+  na: ["ti-minus", "text-zinc-500 bg-zinc-100"],
+};
+/** A verdict with an icon and a word, never color alone. */
+export function Chip({ kind, children, wrap = false }) {
+  const [icon, cls] = CHIP[kind];
+  return (
+    <span className={`inline-flex items-start gap-1 px-1.5 py-0.5 rounded text-xs font-medium ${wrap ? "" : "whitespace-nowrap"} ${cls}`}>
+      <i className={`ti ${icon} text-[13px] leading-4`} aria-hidden="true" />{children}
+    </span>
+  );
+}
+
 // Shared chart styling so every chart uses the same type and tooltip.
 export const C = { grid: "#a9b4bd", battery: "#00946f", charge: "#257de0", operator: "#257de0", rule: "#e3e8eb", zero: "#8a969f" };
 export const AXIS_TICK = { fontSize: 11, fill: "#5b6771" };

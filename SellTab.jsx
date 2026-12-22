@@ -2,6 +2,7 @@
 
 import { useCallback } from "react";
 import { LIFE } from "./useDashboard.js";
+import ScenarioBar from "./ScenarioBar.jsx";
 import { sellEconomics } from "./model.js";
 import { useDealScan, DealTable } from "./DealScan.jsx";
 import {
@@ -11,7 +12,7 @@ import {
 const tone = (v) => (v > 0 ? "text-green-700 font-medium" : "text-red-600 font-medium");
 
 function Inputs({ m }) {
-  const { bat, sale } = m;
+  const { bizBat: bat, sale } = m;
   return (
     <>
       <InputGroup title="The sale">
@@ -43,7 +44,7 @@ function Inputs({ m }) {
 
 /** Where the firm's floor, the owner's ceiling, and the asking price sit. */
 function PriceRange({ m }) {
-  const { sale, salePrice, bat, targetYears } = m;
+  const { sale, salePrice, bizBat: bat, targetYears } = m;
   const { floor, ceiling, works } = sale;
   const max = Math.max(floor, ceiling, salePrice, bat.c) * 1.12 || 1;
   const x = (v) => `${(100 * v) / max}%`;
@@ -113,19 +114,19 @@ function VersusOperating({ m }) {
           <tr key={l} className="border-t border-zinc-100 align-top"><td className="py-2 text-zinc-700">{l}</td><td className="py-2 pl-3 text-right">{a}</td><td className="py-2 pl-3 text-right">{b}</td></tr>
         ))}</tbody>
       </table>
-      <p className="text-xs text-zinc-500 mt-2">"Operate it" is the offer set on Operator economics, for the same home, rate, and battery.</p>
+      <p className="text-xs text-zinc-500 mt-2">"Operate it" is the offer set on Operator economics, for the same customer.{m.installCost > 0 ? ` The owner's net includes paying ${fm(m.installCost)} to wire it in.` : ""}</p>
     </section>
   );
 }
 
 export default function SellTab({ m }) {
-  const { sale, salePrice, saleTerms, targetYears, bat, plan, custArgs, onPlan, rateGrowth } = m;
-  const scan = useDealScan({ m, args: custArgs, cppWanted: m.custCppOn });
+  const { sale, salePrice, saleTerms, targetYears, bizBat: bat, buyerArgs, bizPremiumFor, installCost } = m;
+  const scan = useDealScan({ m, args: buyerArgs, cppWanted: m.bizCpp });
   const judge = useCallback((p) => {
-    const s = sellEconomics({ ...saleTerms, ...p, price: p.bat.c, premiumYr: onPlan && p.plan.id === plan.id ? 0 : p.plan.fixed * 12 });
+    const s = sellEconomics({ ...saleTerms, ...p, price: p.bat.c, premiumYr: bizPremiumFor(p.plan) });
     const room = s.ceiling - s.floor;
     return { works: s.works, score: room, cells: [fm(s.floor), fm(s.ceiling), <span className={tone(room)}>{fp(room)}</span>] };
-  }, [saleTerms, onPlan, plan.id]);
+  }, [saleTerms, bizPremiumFor]);
 
   const ownerOk = salePrice <= sale.ceiling + 0.5, firmOk = sale.firmNPV >= -0.5;
   const title = !sale.works ? "No price works for both you and the buyer"
@@ -133,9 +134,11 @@ export default function SellTab({ m }) {
     : firmOk ? `${fm(salePrice)} is too much for the buyer`
     : `${fm(salePrice)} is too little for you`;
   return (
+    <>
+    <ScenarioBar m={m} />
     <InputsAndResults inputs={<Inputs m={m} />}>
       <PageAnswer title={title}>
-        You sell the {bat.custom ? "battery" : bat.n} once and the owner keeps all the savings.{" "}
+        You sell the {bat.custom ? "battery" : bat.n} once and the owner keeps all the savings{installCost > 0 ? `, after paying ${fm(installCost)} to have it wired in` : ""}.{" "}
         {sale.works
           ? <>Any price from {fm(sale.floor)} to {fm(sale.ceiling)} covers your costs and pays the buyer back within {targetYears} years.</>
           : <>You need at least {fm(sale.floor)} to cover your costs, but it only saves the buyer enough to justify {fm(sale.ceiling)}. Look for a wider-gap rate, a cheaper unit, or a home with more peak-hour use.</>}
@@ -155,8 +158,9 @@ export default function SellTab({ m }) {
       </div>
       <p className="text-xs text-zinc-500 leading-relaxed max-w-[720px]">
         Not modeled: fixed costs such as staff, inventory you haven't sold, competition from the manufacturer's own store, and
-        sales lost to buyers who simply don't trust the savings. {rateGrowth > 0 ? `Electricity prices grow ${rateGrowth}% a year, as set in Calculator.` : "Electricity prices stay flat."}
+        sales lost to buyers who simply don't trust the savings. Electricity prices stay flat.
       </p>
     </InputsAndResults>
+    </>
   );
 }

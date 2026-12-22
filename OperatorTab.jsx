@@ -6,6 +6,7 @@ import { DR_PROGRAMS } from "./tariffs.js";
 import { operatorEconomics } from "./model.js";
 import { LIFE } from "./useDashboard.js";
 import { useDealScan, DealTable } from "./DealScan.jsx";
+import ScenarioBar from "./ScenarioBar.jsx";
 import {
   fm, fp, pct, Metric, Row, Slider, Note, NumberField, SectionTitle, BIND_TEXT, InputGroup, InputsAndResults, PageAnswer, DataTable,
   C, AXIS, GRID, TOOLTIP_STYLE, LEGEND, LEGEND_STYLE,
@@ -18,7 +19,7 @@ const BADGE = {
 };
 
 function Programs({ m }) {
-  const { plan, eligible, dr, opArb, drEnabled, setDrEnabled, drOverrides, setDrOverrides, cppEvents, setCppEvents } = m;
+  const { bizPlan: plan, eligible, dr, opArb, drEnabled, setDrEnabled, drOverrides, setDrOverrides, cppEvents, setCppEvents } = m;
   const list = DR_PROGRAMS.filter(eligible);
   return (
     <InputGroup title="Programs on this rate">
@@ -145,7 +146,7 @@ function Targets({ m, clears }) {
 
 function Ranking({ m }) {
   const [ranking, setRanking] = useState(null);
-  const { bat, discount, plan } = m;
+  const { bizBat: bat, discount, bizPlan: plan } = m;
   const th = "py-2 px-3 font-medium whitespace-nowrap";
   return (
     <section>
@@ -164,7 +165,7 @@ function Ranking({ m }) {
             </tr></thead>
             <tbody>{ranking.map((r) => (
               <tr key={r.bat.id} className={`border-t border-zinc-100 ${r.bat.id === bat.id ? "bg-blue-50" : "hover:bg-zinc-50"}`}>
-                <td className="py-2 px-3"><button type="button" onClick={() => m.setBatId(r.bat.id)} className="text-left font-medium hover:text-blue-700 hover:underline underline-offset-2">{r.bat.n}</button>
+                <td className="py-2 px-3"><button type="button" onClick={() => m.setBizBatId(r.bat.id)} className="text-left font-medium hover:text-blue-700 hover:underline underline-offset-2">{r.bat.n}</button>
                   {r.eolYear && <span className="block text-xs text-red-600">replaced in year {r.eolYear}</span>}</td>
                 <td className="py-2 px-3 text-right">{fm(r.opCost)}</td>
                 <td className={`py-2 px-3 text-right font-medium ${r.opNpv > 0 ? "text-green-700" : "text-red-600"}`}>{fp(r.opNpv)}</td>
@@ -180,7 +181,7 @@ function Ranking({ m }) {
 }
 
 export default function OperatorTab({ m }) {
-  const { plan, bat, opArb, dr, op, opAssetRows, discount, premiumYr, offerTerms, onPlan, opArgs, drFor, drEnabled, drOverrides } = m;
+  const { bizPlan: plan, bizBat: bat, opArb, dr, op, opAssetRows, discount, bizPremiumYr: premiumYr, offerTerms, opArgs, drFor, drEnabled, drOverrides, bizPremiumFor, installCost } = m;
   const dealHo = op.hoYr1 > 0;
   const dealOp = op.opNPV > 0;
   const works = dealHo && dealOp;
@@ -189,19 +190,21 @@ export default function OperatorTab({ m }) {
   const judge = useCallback((p) => {
     const y1 = p.assetRows[0];
     const r = operatorEconomics({
-      ...offerTerms, ...p, planFixed: onPlan && p.plan.id === plan.id ? 0 : p.plan.fixed,
+      ...offerTerms, ...p, planFixed: bizPremiumFor(p.plan) / 12,
       deemedSpreadC: Math.round((y1.arbUSD / Math.max(1, y1.kwh)) * 100),
     });
     const c = (v) => <span className={v > 0 ? "text-green-700 font-medium" : "text-red-600 font-medium"}>{fp(v)}</span>;
     return { works: r.opNPV > 0 && r.hoYr1 > 0, score: r.opNPV, cells: [c(r.opNPV), pct(r.opIRR), c(r.hoYr1)] };
-  }, [offerTerms, onPlan, plan.id]);
+  }, [offerTerms, bizPremiumFor]);
 
   return (
+    <>
+    <ScenarioBar m={m} />
     <InputsAndResults inputs={<Inputs m={m} />}>
       <PageAnswer title={works ? `Returns ${pct(op.opIRR)} a year, above your ${discount}% hurdle`
         : !dealHo ? "The homeowner loses money, so nobody signs up"
         : `Returns ${pct(op.opIRR)} a year, below your ${discount}% hurdle`}>
-        You buy the {bat.custom ? "battery" : bat.n}, place it in the home, and earn {m.bizModel === "sub" ? "a monthly fee" : "a share of what it saves"}.{" "}
+        You buy the {bat.custom ? "battery" : bat.n}, {installCost > 0 ? `pay ${fm(installCost)} to wire it in` : "place it in the home"}, and earn {m.bizModel === "sub" ? "a monthly fee" : "a share of what it saves"}.{" "}
         {dealHo
           ? `The homeowner keeps ${fm(op.hoYr1)} a year; each unit is worth ${fp(op.opNPV)} to you in today's money.`
           : `This offer costs the homeowner ${fm(-op.hoYr1)} a year more than the battery saves them. Lower your price, or pick a rate with a wider gap.`}
@@ -245,5 +248,6 @@ export default function OperatorTab({ m }) {
 
       <Ranking m={m} />
     </InputsAndResults>
+    </>
   );
 }

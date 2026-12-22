@@ -1,10 +1,11 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import ScenarioBar from "./ScenarioBar.jsx";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer,
   LineChart, Line, ReferenceLine, CartesianGrid, Cell,
 } from "recharts";
 import {
-  MARKETS, CAP_CONSTRUCTS, annualLoadShape, supplierEconomics, supplierBusiness,
+  MARKETS, CAP_CONSTRUCTS, SUPPLIER_DEFAULTS, annualLoadShape, supplierEconomics, supplierBusiness,
 } from "./supply.js";
 import {
   fm, Metric, Row, Slider, Note, SectionTitle, InputGroup, InputsAndResults, PageAnswer, C, AXIS, GRID, TOOLTIP_STYLE, LEGEND, LEGEND_STYLE,
@@ -13,27 +14,34 @@ import {
 // Fixed order, checked for color-vision separation between stacked neighbors.
 const COLORS = { capacity: "#257de0", transmission: "#f47230", scarcity: "#00b894", energy: "#f2a600", penalty: "#ec4647" };
 
-export default function RetailChoiceTab({ counts, sq, bat, sys, applianceOverrides, monthlyActual }) {
-  const [marketId, setMarketId] = useState("comed");
-  const [plcMethod, setPlcMethod] = useState("interval");
+export default function RetailChoiceTab({ m }) {
+  const { bizHome, bizBat: bat, bizSys: sys, retailMarketId: marketId, setRetailMarketId: setMarketId } = m;
+  const { counts, sq, overrides: applianceOverrides, monthly: monthlyActual } = bizHome;
+  const [plcMethod, setPlcMethod] = useState(() => MARKETS.find((x) => x.id === marketId).plcDefault);
   const [capPrice, setCapPrice] = useState(null);
   const [transRate, setTransRate] = useState(null);
   const [transBorne, setTransBorne] = useState(true);
   const [retailRate, setRetailRate] = useState(null);
-  const [forecastHit, setForecastHit] = useState(80);
-  const [availability, setAvailability] = useState(85);
-  const [socReady, setSocReady] = useState(90);
+  const [forecastHit, setForecastHit] = useState(SUPPLIER_DEFAULTS.forecastHit);
+  const [availability, setAvailability] = useState(SUPPLIER_DEFAULTS.availability);
+  const [socReady, setSocReady] = useState(SUPPLIER_DEFAULTS.socReady);
   const [includeScarcity, setIncludeScarcity] = useState(true);
   const [scarcityHrs, setScarcityHrs] = useState(null);
 
-  const [sharePct, setSharePct] = useState(50);
-  const [cac, setCac] = useState(120);
-  const [softwareMo, setSoftwareMo] = useState(1.5);
-  const [churnPct, setChurnPct] = useState(25);
-  const [termContract, setTermContract] = useState(false);
+  const [sharePct, setSharePct] = useState(SUPPLIER_DEFAULTS.sharePct);
+  const [cac, setCac] = useState(SUPPLIER_DEFAULTS.cac);
+  const [softwareMo, setSoftwareMo] = useState(SUPPLIER_DEFAULTS.softwareMo);
+  const [churnPct, setChurnPct] = useState(SUPPLIER_DEFAULTS.churnPct);
+  const [termContract, setTermContract] = useState(SUPPLIER_DEFAULTS.termContract);
   const [accounts, setAccounts] = useState(25000);
 
-  const market = useMemo(() => MARKETS.find((m) => m.id === marketId), [marketId]);
+  const market = useMemo(() => MARKETS.find((x) => x.id === marketId), [marketId]);
+  // A market opened from Market pathways starts from its own defaults, the same
+  // ones the pathway was judged on.
+  useEffect(() => {
+    setCapPrice(null); setTransRate(null); setTransBorne(true); setRetailRate(null); setScarcityHrs(null);
+    setPlcMethod(market.plcDefault);
+  }, [market]);
   const capP = capPrice ?? market.capPrice;
   const transR = transRate ?? market.transRate;
   const retailR = retailRate ?? market.retailRate;
@@ -90,7 +98,7 @@ export default function RetailChoiceTab({ counts, sq, bat, sys, applianceOverrid
   const inputs = (
     <>
       <InputGroup title="Market">
-        <select value={marketId} onChange={(e) => { setMarketId(e.target.value); setCapPrice(null); setTransRate(null); setTransBorne(true); setRetailRate(null); setScarcityHrs(null); setPlcMethod(MARKETS.find((m) => m.id === e.target.value).plcDefault); }}
+        <select value={marketId} onChange={(e) => setMarketId(e.target.value)}
           className="w-full field-select mb-2">
           {MARKETS.map((m) => <option key={m.id} value={m.id}>{m.n} — {CAP_CONSTRUCTS[m.capConstruct].n}</option>)}
         </select>
@@ -196,6 +204,8 @@ export default function RetailChoiceTab({ counts, sq, bat, sys, applianceOverrid
 
   const pays = biz.ltvCac >= 1;
   return (
+    <>
+    <ScenarioBar m={m} showRate={false} />
     <InputsAndResults inputs={inputs}>
       <PageAnswer title={gated ? "The battery can't move this utility's peak charge"
         : pays ? biz.ltvCac === Infinity ? "Every customer pays off, since signing them up is free" : `Each customer returns ${biz.ltvCac.toFixed(2)}× what they cost to sign up`
@@ -246,7 +256,7 @@ export default function RetailChoiceTab({ counts, sq, bat, sys, applianceOverrid
         <summary className="text-sm font-medium text-zinc-900">How this business works</summary>
         <div className="mt-3">
         <strong>The business:</strong> the firm becomes the household's electricity supplier. The customer already owns
-        the battery (the home and battery from Calculator), so the firm buys no hardware; it just runs software on
+        the battery (the customer and battery set above), so the firm buys no hardware; it just runs software on
         the customer's unit.
         <br /><br />
         <strong>How it earns:</strong> in retail-choice states, a regulated utility (the EDC) owns the wires and a separate{" "}
@@ -272,7 +282,7 @@ export default function RetailChoiceTab({ counts, sq, bat, sys, applianceOverrid
             {sys.reach === "home"
               ? "This battery feeds the home's wiring, so hardwired loads like central AC count toward the reduction, up to its output. It never discharges more than the home is using."
               : "This battery only offsets what's plugged into it. Hardwired loads like central AC or an electric water heater don't count toward the reduction, however much power it has spare."}{" "}
-            Set under How it runs in Calculator.
+            Set under How it connects, above.
           </p>
           <p className="text-xs text-zinc-500 mt-2 leading-relaxed">{market.note}</p>
         </div>
@@ -372,7 +382,7 @@ export default function RetailChoiceTab({ counts, sq, bat, sys, applianceOverrid
         <p className="text-xs text-zinc-500 mt-1.5 leading-relaxed">
           Your current pick (<strong>{market.n.split(" (")[0]}</strong>) is the solid bar; the rest are faded for reference.
           Each market uses its own default prices and methodology here, not your inputs, so this is a
-          fair side-by-side. California, Arizona, and Florida, whose rates do best in Calculator, don't appear: they
+          fair side-by-side. California, Arizona, and Florida, whose rates do best for an owner, don't appear: they
           don't have residential retail choice, so this business can't operate there.
         </p>
       </div>
@@ -412,5 +422,6 @@ export default function RetailChoiceTab({ counts, sq, bat, sys, applianceOverrid
         would suggest.
       </Note></div>
     </InputsAndResults>
+    </>
   );
 }

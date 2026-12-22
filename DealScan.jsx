@@ -1,4 +1,4 @@
-// Every library rate crossed with every battery, for the home in Calculator.
+// Every library rate crossed with every battery, for the distributor's customer.
 // The physics (what each pair saves over ten years) is slow and only changes
 // with the home; a deal's terms are cheap to re-apply, so sliders stay live.
 
@@ -16,14 +16,14 @@ const cache = new Map();
  * @returns { pairs: [{ plan, bat, assetRows }], done } — `pairs` fills in as it goes
  */
 export function useDealScan({ m, args, cppWanted, drFor, drKey = "" }) {
-  const { plan, batteries, monthlyTotals } = m;
+  const { bizPlan: plan, bizBatteries: batteries } = m;
   // The selected rate matters only where its own settings do: custom prices,
-  // usage entered by its periods, or a non-default number of event days.
-  const ownSettings = plan.custom || args.monthlyActualByTier || args.cppEvents != null;
+  // or a non-default number of event days.
+  const ownSettings = plan.custom || args.cppEvents != null;
   const key = JSON.stringify([
-    args.counts, args.sq, args.applianceOverrides, args.sys, args.dispatchSuccess, monthlyTotals, cppWanted, drKey,
+    args.counts, args.sq, args.applianceOverrides, args.sys, args.dispatchSuccess, args.monthlyActual, cppWanted, drKey,
     batteries.length > 15 ? batteries.at(-1) : null,
-    ownSettings ? [plan, args.monthlyActualByTier, args.cppEvents] : null,
+    ownSettings ? [plan, args.cppEvents] : null,
   ]);
   const [result, setResult] = useState(() => ({ key, pairs: cache.get(key) ?? [], done: cache.has(key) }));
 
@@ -40,7 +40,7 @@ export function useDealScan({ m, args, cppWanted, drFor, drKey = "" }) {
         assetRows: projectAsset({
           ...args, plan: p, bat, years: LIFE,
           cppOn: cppWanted && !!p.cpp, cppEvents: own ? args.cppEvents : null,
-          monthlyActual: own ? args.monthlyActual : monthlyTotals, monthlyActualByTier: own ? args.monthlyActualByTier : null,
+          monthlyActual: args.monthlyActual, monthlyActualByTier: null,
           drFn: drFor ? (a, capFrac) => drFor(bat, a, capFrac, p).total : null,
           hwCostFn: () => bat.c,
         }),
@@ -50,7 +50,7 @@ export function useDealScan({ m, args, cppWanted, drFor, drKey = "" }) {
       setResult({ key, pairs, done });
       if (!done) timer = setTimeout(step, 0);
     };
-    // Short pause first: dragging a slider in Calculator shouldn't queue scans.
+    // Short pause first: dragging a slider shouldn't queue scans.
     timer = setTimeout(step, 60);
     return () => clearTimeout(timer);
   }, [key]);
@@ -85,7 +85,7 @@ export function DealTable({ m, scan, judge, title, head, describe }) {
         <p className="text-sm text-zinc-600 leading-relaxed mb-3">
           <strong className="font-semibold text-zinc-900">{working.length} of {total}</strong> rate-and-battery pairs {describe}
           {working.length > 0 && `, across ${byRate} ${byRate === 1 ? "rate" : "rates"}`}.
-          {needEv > 0 && m.evLoad === 0 && ` ${needEv === working.length ? (working.length === 1 ? "It's" : "All of them are") : `${needEv} are`} on rates that require an EV, and this home has none.`}
+          {needEv > 0 && m.bizEvLoad === 0 && ` ${needEv === working.length ? (working.length === 1 ? "It's" : "All of them are") : `${needEv} are`} on rates that require an EV, and this home has none.`}
         </p>
       )}
       <div className="panel overflow-x-auto">
@@ -97,11 +97,11 @@ export function DealTable({ m, scan, judge, title, head, describe }) {
           </tr></thead>
           <tbody>
             {shown.map((r) => {
-              const on = r.plan.id === m.plan.id && r.bat.id === m.bat.id;
+              const on = r.plan.id === m.bizPlan.id && r.bat.id === m.bizBat.id;
               return (
                 <tr key={r.plan.id} className={`border-t border-zinc-100 ${on ? "bg-blue-50" : "hover:bg-zinc-50"}`}>
                   <td className="py-2 px-3 min-w-[130px]">
-                    <button type="button" onClick={() => { if (r.plan.id !== m.plan.id) m.choosePlan(r.plan.id); m.setBatId(r.bat.id); }}
+                    <button type="button" onClick={() => m.chooseBiz(r.plan.id, r.bat.id)}
                       className="text-left font-medium text-zinc-900 hover:text-blue-700 hover:underline underline-offset-2">{r.plan.n}</button>
                     <span className="block text-xs text-zinc-500">{r.plan.st}{r.plan.ev && <span className="text-amber-800">, EV required</span>}</span>
                   </td>
@@ -116,7 +116,7 @@ export function DealTable({ m, scan, judge, title, head, describe }) {
       {rows.length > shown.length || all ? (
         <button type="button" onClick={() => setAll((v) => !v)} className="mt-2 text-[13px] font-medium text-blue-700 hover:text-blue-900">{all ? "Show fewer" : `Show all ${rows.length} rates`}</button>
       ) : null}
-      <p className="text-xs text-zinc-500 mt-2">Your home and connection type, with these assumptions, on every rate. Choose one to load it.</p>
+      <p className="text-xs text-zinc-500 mt-2">This customer's home and connection, with these assumptions, on every rate. Choose one to load it.</p>
     </section>
   );
 }

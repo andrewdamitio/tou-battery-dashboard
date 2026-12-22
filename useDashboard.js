@@ -1,14 +1,20 @@
 // All inputs and everything computed from them. Tabs receive the returned
 // object and render it; none of them hold model state of their own (except
 // Retail Choice, whose supplier assumptions are used nowhere else).
+//
+// Two audiences, two scenarios. The homeowner's (rate, battery, home, how it
+// runs) drives the homeowner tools. The distributor's customer (its own rate,
+// battery, home type and connection) drives every business view, so testing a
+// market never rewrites the homeowner's setup.
 
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { PLANS, BATTERIES, APPLIANCE_CATS, MONTHS, DR_PROGRAMS } from "./tariffs.js";
+import { PLANS, BATTERIES, APPLIANCE_CATS, MONTHS, DR_PROGRAMS, HOME_PRESETS } from "./tariffs.js";
 import {
   annualArbitrage, drRevenue, projectAsset, operatorEconomics, fleetEconomics,
   billComparison, rankBatteries, loadShapeForMonth, ratePeriodsForMonth, dayCounts,
   ownerCashFlow, marginalValues, breakEvenTargets, sellEconomics, DEFAULT_SYS,
 } from "./model.js";
+import { DEFAULT_COSTS } from "./sizing.js";
 
 export const LIFE = 10;
 export const EV_CAT = APPLIANCE_CATS.findIndex((c) => c.t === "EV charging");
@@ -24,8 +30,13 @@ const CUSTOM_PLAN = {
   cppOn: false, cppName: "Custom CPP", cppAdder: 50, cppEvMin: 1, cppEvMax: 18, cppEvDefault: 12,
 };
 
-// The owner's setup survives a reload, so twelve months of bill data only get
-// typed once. Stays in this browser.
+// Charging schedule, not charger size, decides whether an EV is worth anything
+// to a battery. A timer that already charges off-peak leaves nothing to shift.
+const EV_ON_TIMER = { e1: { prof: "overnight" }, e2: { prof: "overnight" } };
+const EV_ON_ARRIVAL = { e1: { prof: "evArriveL1" }, e2: { prof: "evNoTimer" } };
+
+// Setups survive a reload, so twelve months of bill data only get typed once.
+// Stays in this browser.
 const STORE = "tou-battery:v1:";
 function useStored(key, init) {
   const [v, setV] = useState(() => {
@@ -94,6 +105,20 @@ export function useDashboard() {
   const [prices, setPrices] = useStored("prices", {});
   const [sys, setSys] = useStored("run", DEFAULT_SYS);
 
+  // --- sizing
+  const [sizeCosts, setSizeCosts] = useStored("sizeCosts", DEFAULT_COSTS);
+  const [sizeTarget, setSizeTarget] = useStored("sizeTarget", LIFE);
+
+  // --- the distributor's customer
+  const [bizPlanId, setBizPlanId] = useStored("bizPlan", "sdr");
+  const [bizBatId, setBizBatId] = useStored("bizBat", "al");
+  const [bizHomeId, setBizHomeId] = useStored("bizHome", "fam");
+  const [bizReach, setBizReach] = useStored("bizReach", "outlet");
+  const [bizOnPlan, setBizOnPlan] = useStored("bizOnPlan", false);
+  const [bizInstall, setBizInstall] = useStored("bizInstall", 2000);
+  const [segments, setSegments] = useStored("segments", HOME_PRESETS.map((h) => h.id));
+  const [retailMarketId, setRetailMarketId] = useState("comed");
+
   // --- DR inputs (the operator's fleet program, independent of the owner's)
   const [dispatchSuccess, setDispatchSuccess] = useState(95);
   const [drEnabled, setDrEnabled] = useState({ cpp: true, elrp: false, ptr: false, cpk: false, whl: false });
@@ -129,10 +154,11 @@ export function useDashboard() {
   const [refurb, setRefurb] = useState(120);
   const [minAggKw, setMinAggKw] = useState(100);
 
-  const plan = useMemo(() => {
-    const p = PLANS.find((x) => x.id === planId) ?? PLANS[1];
+  const planById = useCallback((id) => {
+    const p = PLANS.find((x) => x.id === id) ?? PLANS[1];
     return p.custom ? buildCustomPlan(p, custom) : p;
-  }, [planId, custom]);
+  }, [custom]);
+  const plan = useMemo(() => planById(planId), [planById, planId]);
 
   const batteries = useMemo(() => (batId === customBat.id ? [...BATTERIES, customBat] : BATTERIES), [batId, customBat]);
   const bat = useMemo(() => batteries.find((b) => b.id === batId) ?? BATTERIES[0], [batteries, batId]);
@@ -152,16 +178,10 @@ export function useDashboard() {
     if (!plan.cpp) return;
     const { mn, mx } = plan.cpp;
     const clamp = (v) => (v == null ? v : Math.min(mx, Math.max(mn, v)));
-    setCppEvents(clamp);
     setCustCppEvents(clamp);
   }, [plan.cpp?.mn, plan.cpp?.mx]);
 
-  // Charging schedule, not charger size, decides whether an EV is worth anything
-  // to a battery. A timer that already charges off-peak leaves nothing to shift.
-  const applianceOverrides = useMemo(() => (
-    evTimer ? { e1: { prof: "overnight" }, e2: { prof: "overnight" } }
-            : { e1: { prof: "evArriveL1" }, e2: { prof: "evNoTimer" } }
-  ), [evTimer]);
+  const applianceOverrides = evTimer ? EV_ON_TIMER : EV_ON_ARRIVAL;
 
   // What the appliance list alone implies, in total and by rate period. Shown
   // as placeholders next to the bill-calibration fields.
@@ -178,9 +198,9 @@ export function useDashboard() {
   const activeMonthly = calibrating && calibMode === "total" ? monthlyActual : null;
   const activeByTier = calibrating && calibMode === "periods" ? monthlyActualByTier : null;
 
-  // Retail Choice and the all-plans comparison have no use for one plan's rate
-  // periods. Collapse per-period entries to a monthly total, backfilling any
-  // untouched period with its estimate, so the calibration still reaches them.
+  // Anything comparing rates has no use for one plan's rate periods. Collapse
+  // per-period entries to a monthly total, backfilling any untouched period
+  // with its estimate, so the calibration still reaches them.
   const monthlyTotals = useMemo(() => {
     if (!calibrating) return null;
     if (calibMode === "total") return monthlyActual;
@@ -214,6 +234,7 @@ export function useDashboard() {
   // The plan's monthly fee is a cost of the battery only if the household is
   // moving onto this rate to use it.
   const premiumYr = onPlan ? 0 : plan.fixed * 12;
+  const premiumFor = useCallback((p) => (onPlan && p.id === plan.id ? 0 : p.fixed * 12), [onPlan, plan.id]);
   const owner = useMemo(
     () => ownerCashFlow({ assetRows: custAssetRows, price, premiumYr, rateGrowth: rateGrowth / 100 }),
     [custAssetRows, price, premiumYr, rateGrowth]
@@ -234,13 +255,49 @@ export function useDashboard() {
   const bills = useMemo(() => billComparison({ ...base, arb: custArb }), [base, custArb]);
 
   // -------------------------------------------------------------------------
-  // OPERATOR: a company owns the units. Shares the rate, home, and battery
-  // above; everything else is its own.
+  // THE DISTRIBUTOR'S CUSTOMER: a home type (or the homeowner's own home), on
+  // a rate, with a battery, plugged in or wired. Prices never grow here: a
+  // business case shouldn't rest on rates rising.
   // -------------------------------------------------------------------------
-  const opCppActive = !!(drEnabled.cpp && plan.cpp);
+  const homeOf = useCallback((id) => {
+    if (id === "mine") return { id, n: "The homeowner tool's home", pl: "homes like the one in the homeowner tools", counts, sq, overrides: applianceOverrides, monthly: monthlyTotals };
+    const h = HOME_PRESETS.find((x) => x.id === id) ?? HOME_PRESETS[1];
+    return { ...h, overrides: EV_ON_ARRIVAL, monthly: null };
+  }, [counts, sq, applianceOverrides, monthlyTotals]);
+  const bizHome = useMemo(() => homeOf(bizHomeId), [homeOf, bizHomeId]);
+  const segmentHomes = useMemo(() => segments.map(homeOf), [segments, homeOf]);
+  const bizPlan = useMemo(() => planById(bizPlanId), [planById, bizPlanId]);
+  const bizBatteries = useMemo(() => (bizBatId === customBat.id ? [...BATTERIES, customBat] : BATTERIES), [bizBatId, customBat]);
+  const bizBat = useMemo(() => bizBatteries.find((b) => b.id === bizBatId) ?? BATTERIES[0], [bizBatteries, bizBatId]);
+  const bizSys = useMemo(() => ({ ...DEFAULT_SYS, reach: bizReach }), [bizReach]);
+  const bizPremiumYr = bizOnPlan ? 0 : bizPlan.fixed * 12;
+  const bizPremiumFor = useCallback((p) => (bizOnPlan && p.id === bizPlan.id ? 0 : p.fixed * 12), [bizOnPlan, bizPlan.id]);
+  const installCost = bizReach === "home" ? bizInstall : 0;
+  const bizEvLoad = (bizHome.counts.e1 || 0) + (bizHome.counts.e2 || 0);
+  /** Point every business view at one rate and battery. */
+  const chooseBiz = (pId, bId) => { setBizPlanId(pId); if (bId) setBizBatId(bId); };
+
+  useEffect(() => {
+    if (!bizPlan.cpp) return;
+    const { mn, mx } = bizPlan.cpp;
+    setCppEvents((v) => (v == null ? v : Math.min(mx, Math.max(mn, v))));
+  }, [bizPlan.cpp?.mn, bizPlan.cpp?.mx]);
+
+  const bizCpp = !!(drEnabled.cpp && bizPlan.cpp);
+  const bizBase = useMemo(() => ({
+    plan: bizPlan, bat: bizBat, counts: bizHome.counts, sq: bizHome.sq, applianceOverrides: bizHome.overrides,
+    sys: bizSys, preserve: PRESERVE, monthlyActual: bizHome.monthly, monthlyActualByTier: null,
+  }), [bizPlan, bizBat, bizHome, bizSys]);
+  // The buyer of a unit: CPP if the rate has it, every event covered.
+  const buyerArgs = useMemo(() => ({ ...bizBase, eventDays: 0, cppOn: bizCpp, cppEvents, dispatchSuccess: 1 }), [bizBase, bizCpp, cppEvents]);
+  const buyerAssetRows = useMemo(() => projectAsset({ ...buyerArgs, years: LIFE, hwCostFn: () => bizBat.c }), [buyerArgs, bizBat]);
+
+  // -------------------------------------------------------------------------
+  // OPERATOR: a company owns the units in its customers' homes
+  // -------------------------------------------------------------------------
   const eligible = useCallback(
-    (p) => (!p.st || p.st.includes(plan.st)) && (p.basis !== "avoidance" || !!plan.cpp),
-    [plan.st, plan.cpp]
+    (p) => (!p.st || p.st.includes(bizPlan.st)) && (p.basis !== "avoidance" || !!bizPlan.cpp),
+    [bizPlan.st, bizPlan.cpp]
   );
   const eventDays = useMemo(
     () => DR_PROGRAMS.reduce((e, p) => (drEnabled[p.id] && p.basis === "baseline" && eligible(p) ? Math.max(e, p.events) : e), 0),
@@ -249,30 +306,34 @@ export function useDashboard() {
   const anyDrActive = useMemo(() => DR_PROGRAMS.some((p) => drEnabled[p.id] && eligible(p)), [drEnabled, eligible]);
 
   const opArgs = useMemo(() => ({
-    ...base, eventDays, cppOn: opCppActive, cppEvents, dispatchSuccess: dispatchSuccess / 100,
-  }), [base, eventDays, opCppActive, cppEvents, dispatchSuccess]);
-  const drFor = useCallback((b, arb, capFrac = 1, onRate = plan) => drRevenue({
+    ...bizBase, eventDays, cppOn: bizCpp, cppEvents, dispatchSuccess: dispatchSuccess / 100,
+  }), [bizBase, eventDays, bizCpp, cppEvents, dispatchSuccess]);
+  const drFor = useCallback((b, arb, capFrac = 1, onRate = bizPlan) => drRevenue({
     plan: onRate, bat: b, arb, enabled: drEnabled, preserve: PRESERVE, dispatchSuccess: dispatchSuccess / 100,
-    overrides: drOverrides, programs: DR_PROGRAMS, capFrac, sys,
-  }), [plan, drEnabled, dispatchSuccess, drOverrides, sys]);
+    overrides: drOverrides, programs: DR_PROGRAMS, capFrac, sys: bizSys,
+  }), [bizPlan, drEnabled, dispatchSuccess, drOverrides, bizSys]);
+  const drSettings = useMemo(
+    () => ({ enabled: drEnabled, overrides: drOverrides, dispatchSuccess: dispatchSuccess / 100 }),
+    [drEnabled, drOverrides, dispatchSuccess]
+  );
 
   const opArb = useMemo(() => annualArbitrage(opArgs), [opArgs]);
-  const dr = useMemo(() => drFor(bat, opArb), [drFor, bat, opArb]);
+  const dr = useMemo(() => drFor(bizBat, opArb), [drFor, bizBat, opArb]);
   const opAssetRows = useMemo(() => projectAsset({
-    ...opArgs, years: LIFE, drFn: (a, capFrac) => drFor(bat, a, capFrac).total, hwCostFn: () => bat.c,
-  }), [opArgs, drFor, bat]);
+    ...opArgs, years: LIFE, drFn: (a, capFrac) => drFor(bizBat, a, capFrac).total, hwCostFn: () => bizBat.c,
+  }), [opArgs, drFor, bizBat]);
 
   // Deemed billing rate: the whole-year average value per kWh released,
   // rounded to a cent. Not a dial, since there's no honest reason to move it.
   const effDeemed = Math.round((opArb.usd / Math.max(1, opArb.kwh)) * 100);
 
   const offerTerms = useMemo(
-    () => ({ hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, upfront, discount }),
-    [hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, upfront, discount]
+    () => ({ hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, upfront, discount, installCost }),
+    [hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, upfront, discount, installCost]
   );
   const opDeal = useMemo(
-    () => ({ ...offerTerms, assetRows: opAssetRows, bat, planFixed: premiumYr / 12, deemedSpreadC: effDeemed }),
-    [offerTerms, opAssetRows, bat, premiumYr, effDeemed]
+    () => ({ ...offerTerms, assetRows: opAssetRows, bat: bizBat, planFixed: bizPremiumYr / 12, deemedSpreadC: effDeemed }),
+    [offerTerms, opAssetRows, bizBat, bizPremiumYr, effDeemed]
   );
   const op = useMemo(() => operatorEconomics(opDeal), [opDeal]);
   const targets = useMemo(() => breakEvenTargets(opDeal), [opDeal]);
@@ -286,8 +347,8 @@ export function useDashboard() {
   // Operator (volume price, full DR stack) and homeowner (retail, own CPP
   // choice) ranked side by side, so a disagreement between them is visible.
   const rankForOperator = () => {
-    const shared = { batteries, years: LIFE, discount, premiumYr };
-    const hoById = Object.fromEntries(rankBatteries({ ...custArgs, ...shared }).map((r) => [r.bat.id, r]));
+    const shared = { batteries: bizBatteries, years: LIFE, discount, premiumYr: bizPremiumYr };
+    const hoById = Object.fromEntries(rankBatteries({ ...buyerArgs, ...shared }).map((r) => [r.bat.id, r]));
     return rankBatteries({
       ...opArgs, ...shared, hwPct, drFn: (b, a, capFrac) => drFor(b, a, capFrac).total,
       opTerms: { cac, svcMo, churn, bizModel, subFee, splitPct, upfront },
@@ -303,20 +364,20 @@ export function useDashboard() {
   // -------------------------------------------------------------------------
   // SELLER: a company sells the unit; the owner keeps the savings
   // -------------------------------------------------------------------------
-  const salePrice = salePrices[bat.id] ?? price;
-  const setSalePrice = (v) => setSalePrices((p) => ({ ...p, [bat.id]: v }));
+  const salePrice = salePrices[bizBat.id] ?? bizBat.c;
+  const setSalePrice = (v) => setSalePrices((p) => ({ ...p, [bizBat.id]: v }));
   const saleTerms = useMemo(() => ({
-    hwPct, cac: saleCac, shipping, returnsPct, softFee, softCost, softChurn, discount, targetYears, rateGrowth: rateGrowth / 100,
-  }), [hwPct, saleCac, shipping, returnsPct, softFee, softCost, softChurn, discount, targetYears, rateGrowth]);
+    hwPct, cac: saleCac, shipping, returnsPct, softFee, softCost, softChurn, discount, targetYears, installCost,
+  }), [hwPct, saleCac, shipping, returnsPct, softFee, softCost, softChurn, discount, targetYears, installCost]);
   const sale = useMemo(
-    () => sellEconomics({ ...saleTerms, bat, assetRows: custAssetRows, price: salePrice, premiumYr }),
-    [saleTerms, bat, custAssetRows, salePrice, premiumYr]
+    () => sellEconomics({ ...saleTerms, bat: bizBat, assetRows: buyerAssetRows, price: salePrice, premiumYr: bizPremiumYr }),
+    [saleTerms, bizBat, buyerAssetRows, salePrice, bizPremiumYr]
   );
 
   return {
     // rate
     plan, planId, choosePlan, custom, setCustom, onPlan, setOnPlan, custCppOn, setCustCppOn,
-    custCppEvents, setCustCppEvents, rateGrowth, setRateGrowth, premiumYr, custCppActive,
+    custCppEvents, setCustCppEvents, rateGrowth, setRateGrowth, premiumYr, premiumFor, custCppActive, planById,
     // home
     sq, setSq, counts, setCounts, evTimer, setEvTimer, evLoad, loadInputMode, setLoadInputMode,
     calibMode, setCalibMode, monthlyActual, setMonthlyActual, monthlyActualByTier, setMonthlyActualByTier,
@@ -325,10 +386,16 @@ export function useDashboard() {
     bat, batId, setBatId, batteries, customBat, setCustomBat, price, prices, setPrices, priceOf, sys, setSys,
     // owner results
     custArgs, custArb, custAssetRows, marginals, owner, savingsByReach, bills, rankForOwner, setupKey,
+    // sizing
+    sizeCosts, setSizeCosts, sizeTarget, setSizeTarget,
+    // the distributor's customer
+    bizPlan, bizPlanId, bizBat, bizBatId, bizBatteries, chooseBiz, setBizBatId, bizHome, bizHomeId, setBizHomeId,
+    bizReach, setBizReach, bizOnPlan, setBizOnPlan, bizPremiumYr, bizPremiumFor, bizInstall, setBizInstall, installCost,
+    bizSys, bizCpp, bizEvLoad, buyerArgs, buyerAssetRows, homeOf, segments, setSegments, segmentHomes, retailMarketId, setRetailMarketId,
     // operator inputs and results
     dispatchSuccess, setDispatchSuccess, drEnabled, setDrEnabled, drOverrides, setDrOverrides, cppEvents, setCppEvents,
     hwPct, setHwPct, cac, setCac, svcMo, setSvcMo, churn, setChurn, bizModel, setBizModel, subFee, setSubFee,
-    splitPct, setSplitPct, upfront, setUpfront, discount, setDiscount,
+    splitPct, setSplitPct, upfront, setUpfront, discount, setDiscount, drSettings,
     eligible, eventDays, anyDrActive, opArb, dr, opAssetRows, op, targets, offerTerms, opArgs, drFor, rankForOperator,
     // seller
     salePrice, setSalePrice, saleCac, setSaleCac, shipping, setShipping, returnsPct, setReturnsPct,

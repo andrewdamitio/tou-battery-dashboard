@@ -55,15 +55,17 @@ export const deliverableKwh = (bat, sys = DEFAULT_SYS, capFrac = 1) =>
 // --- calendar --------------------------------------------------------------
 
 const YEAR = 2026;
-export function dayCounts(month) {
+// Fixed calendar, so counted once. Called thousands of times by a market scan.
+const DAY_COUNTS = Array.from({ length: 12 }, (_, month) => {
   const days = new Date(YEAR, month + 1, 0).getDate();
   let wd = 0;
   for (let d = 1; d <= days; d++) {
     const dow = new Date(YEAR, month, d).getDay();
     if (dow !== 0 && dow !== 6) wd++;
   }
-  return { weekday: wd, weekend: days - wd, total: days };
-}
+  return Object.freeze({ weekday: wd, weekend: days - wd, total: days });
+});
+export const dayCounts = (month) => DAY_COUNTS[month];
 
 // --- rate shape ------------------------------------------------------------
 
@@ -320,6 +322,20 @@ export function dispatchDay({ rateArr, loadArr, invKw, availKwh, chargeKw, rte =
 // --- annual arbitrage ------------------------------------------------------
 
 /**
+ * Cache key for one day's dispatch: two independent weighted sums over its
+ * prices and loads. Days that repeat (every weekday of a season) share it;
+ * joining 48 numbers into a string did the same job several times slower.
+ */
+function dayKey(rateArr, loadArr) {
+  let a = 0, b = 0;
+  for (let h = 0; h < 24; h++) {
+    a = a * 1.0000037 + rateArr[h] * (h + 7) + loadArr[h] * (h + 31) * 1000.37;
+    b += rateArr[h] * rateArr[h] * (h + 1) + loadArr[h] * (53 - h) * 3.17;
+  }
+  return a + "|" + b;
+}
+
+/**
  * @param opts.capFrac  remaining usable capacity fraction (degradation)
  * @param opts.preserve 0..1 — share of NON-EVENT days the battery idles to
  *                      protect its DR baseline. 0 = shave daily.
@@ -328,7 +344,7 @@ export function dispatchDay({ rateArr, loadArr, invKw, availKwh, chargeKw, rte =
  *                    counted as bill savings here, not as third-party DR revenue
  * @param opts.dispatchSuccess 0..1 share of CPP events the battery actually covers
  */
-export function annualArbitrage({ plan, bat, counts, sq, capFrac = 1, preserve = 0, eventDays = 0, applianceOverrides, cppOn = false, cppEvents = null, dispatchSuccess = 1, monthlyActual = null, monthlyActualByTier = null, sys = DEFAULT_SYS }) {
+export function annualArbitrage({ plan, bat, counts, sq, capFrac = 1, preserve = 0, eventDays = 0, applianceOverrides, cppOn = false, cppEvents = null, dispatchSuccess = 1, monthlyActual = null, monthlyActualByTier = null, sys = DEFAULT_SYS, shapeCache = null }) {
   const months = [];
   let usd = 0, kwh = 0, cycles = 0, anyChargeLimited = false;
   let drawnKwh = 0, avoidedUSD = 0, chargeUSD = 0, peakKwh = 0, peakCoveredKwh = 0;
@@ -337,7 +353,7 @@ export function annualArbitrage({ plan, bat, counts, sq, capFrac = 1, preserve =
   // Months in the same season usually share an identical day; solve it once.
   const solved = new Map();
   const solve = (rateArr, loadArr) => {
-    const key = rateArr.join() + "|" + loadArr.join();
+    const key = dayKey(rateArr, loadArr);
     let r = solved.get(key);
     if (!r) {
       r = dispatchDay({ rateArr, loadArr, invKw: bat.pw, availKwh: avail, chargeKw: bat.ck, rte: sys.rte });
@@ -348,7 +364,10 @@ export function annualArbitrage({ plan, bat, counts, sq, capFrac = 1, preserve =
 
   for (let m = 0; m < 12; m++) {
     const rs = rateShapeForMonth(plan, m);
-    const ls = loadShapeForMonth({ counts, sq, month: m, plan, bat, applianceOverrides, actualKwh: monthlyActual?.[m] ?? null, actualByTier: monthlyActualByTier?.[m] ?? null, sys });
+    // A projection re-runs the same home every year; only the pack's capacity
+    // changes, so its load shapes are computed once and reused.
+    const ls = shapeCache?.[m] ?? loadShapeForMonth({ counts, sq, month: m, plan, bat, applianceOverrides, actualKwh: monthlyActual?.[m] ?? null, actualByTier: monthlyActualByTier?.[m] ?? null, sys });
+    if (shapeCache) shapeCache[m] = ls;
     const dc = dayCounts(m);
 
     const run = (rateArr, nDays) => {
@@ -531,11 +550,12 @@ export function drRevenue({ plan, bat, arb, enabled, preserve, dispatchSuccess, 
  */
 export function projectAsset({ plan, bat, counts, sq, applianceOverrides, years, preserve, eventDays, drFn, replaceOnEOL = true, hwCostFn, cppOn = false, cppEvents = null, dispatchSuccess = 1, monthlyActual = null, monthlyActualByTier = null, sys = DEFAULT_SYS }) {
   const rows = [];
+  const shapeCache = [];
   let cumCycles = 0;
 
   for (let y = 1; y <= years; y++) {
     const capFrac = Math.max(0.5, 1 - FADE_AT_RATED * (cumCycles / bat.cyc));
-    const arb = annualArbitrage({ plan, bat, counts, sq, applianceOverrides, capFrac, preserve, eventDays, cppOn, cppEvents, dispatchSuccess, monthlyActual, monthlyActualByTier, sys });
+    const arb = annualArbitrage({ plan, bat, counts, sq, applianceOverrides, capFrac, preserve, eventDays, cppOn, cppEvents, dispatchSuccess, monthlyActual, monthlyActualByTier, sys, shapeCache });
     cumCycles += arb.cycles;
 
     const dr = drFn ? drFn(arb, capFrac) : 0;
@@ -554,9 +574,10 @@ export function projectAsset({ plan, bat, counts, sq, applianceOverrides, years,
 
     rows.push({
       y, capFrac, cycles: arb.cycles, cumCycles: cumCyclesThisYear,
-      arbUSD: arb.usd, drUSD: dr, kwh: arb.kwh,
+      arbUSD: arb.usd, cppUSD: arb.cppUsd, drUSD: dr, kwh: arb.kwh,
       replaced: replacement, replaceCost: replacement && hwCostFn ? hwCostFn(y) : 0,
       eolYear: cumCyclesThisYear > bat.cyc,
+      binding: arb.bindingConstraint, peakKwh: arb.peakKwh, peakCoveredKwh: arb.peakCoveredKwh,
     });
   }
   return rows;
@@ -623,12 +644,13 @@ export function ownerCashFlow({ assetRows, price, premiumYr = 0, rateGrowth = 0 
 
 // --- operator economics (per unit) ----------------------------------------
 
+/** @param installCost wiring the unit into the home, paid by the operator */
 export function operatorEconomics({
   assetRows, bat, hwPct, cac, svcMo, churn, bizModel, subFee, splitPct, upfront,
-  planFixed, discount, deemedSpreadC,
+  planFixed, discount, deemedSpreadC, installCost = 0,
 }) {
   const hw = bat.c * (hwPct / 100);
-  const opFlows = [-(hw + cac) + upfront];
+  const opFlows = [-(hw + cac + installCost) + upfront];
   const hoFlows = [-upfront];
   const detail = [];
 
@@ -719,10 +741,12 @@ export function breakEvenTargets(args) {
  *   ceiling  highest price at which the battery still pays the owner back
  *            within `targetYears`, after the software fee
  * If the ceiling is below the floor, no price works for both.
+ * installCost is what the owner pays separately to have it wired in; it comes
+ * out of what they can afford for the unit.
  */
 export function sellEconomics({
   bat, assetRows, price, hwPct, cac, shipping, returnsPct, softFee, softCost, softChurn,
-  discount, targetYears, premiumYr = 0, rateGrowth = 0,
+  discount, targetYears, premiumYr = 0, rateGrowth = 0, installCost = 0,
 }) {
   const hw = bat.c * (hwPct / 100);
   const keep = 1 - returnsPct / 100;
@@ -735,12 +759,12 @@ export function sellEconomics({
 
   const ownerFees = premiumYr + softFee * 12;
   const inTarget = assetRows.slice(0, targetYears).map((r) => (r.y === targetYears ? { ...r, replaced: false } : r));
-  const ceiling = ownerCashFlow({ assetRows: inTarget, price: 0, premiumYr: ownerFees, rateGrowth }).breakEvenPrice;
+  const ceiling = Math.max(0, ownerCashFlow({ assetRows: inTarget, price: 0, premiumYr: ownerFees, rateGrowth }).breakEvenPrice - installCost);
   const floor = Math.max(0, (hw + cac + shipping - softNPV) / keep);
   return {
     hw, returns: price * (returnsPct / 100), margin, softNPV, flows, firmNPV,
     floor, ceiling, works: ceiling >= floor,
-    owner: ownerCashFlow({ assetRows, price, premiumYr: ownerFees, rateGrowth }),
+    owner: ownerCashFlow({ assetRows, price: price + installCost, premiumYr: ownerFees, rateGrowth }),
   };
 }
 
