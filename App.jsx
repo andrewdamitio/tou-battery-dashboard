@@ -8,7 +8,6 @@ import SellTab from "./SellTab.jsx";
 import OperatorTab from "./OperatorTab.jsx";
 import FleetTab from "./FleetTab.jsx";
 import RetailChoiceTab from "./RetailChoiceTab.jsx";
-import ProgramsTab from "./ProgramsTab.jsx";
 
 // Two tools for two audiences. Homeowners find the battery for their home;
 // distributors find the markets where selling or running batteries pays.
@@ -30,7 +29,6 @@ const SECTIONS = [
       { id: "operator", label: "Unit economics", group: "You own it" },
       { id: "fleet", label: "Fleet and funding", group: "You own it" },
       { id: "retail", label: "Retail choice", group: "You supply power" },
-      { id: "programs", label: "Export programs", group: "Reference" },
     ],
   },
 ];
@@ -89,7 +87,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className={`mx-auto px-4 sm:px-6 pt-6 pb-16 ${view === "programs" ? "max-w-[1000px]" : "max-w-[1240px]"}`}>
+      <main className="mx-auto px-4 sm:px-6 pt-6 pb-16 max-w-[1240px]">
         <nav aria-label={section.label} className="flex flex-wrap items-end gap-x-3 gap-y-2.5 mb-5">
           {groupsOf(section.views).map((g) => (
             <div key={g.label ?? "all"} role={g.label ? "group" : undefined} aria-label={g.label} className="max-w-full">
@@ -114,7 +112,6 @@ export default function App() {
         {view === "operator" && <OperatorTab m={m} />}
         {view === "fleet" && <FleetTab m={m} />}
         {view === "retail" && <RetailChoiceTab m={m} />}
-        {view === "programs" && <ProgramsTab />}
       </main>
 
       <footer className="border-t border-zinc-200 bg-white">
